@@ -8,7 +8,7 @@ description: |
   feedback on a PR, or check over your own PR before asking for review, given a number, a GitHub
   URL, or nothing when the current branch has one. Also explains what a pull request does in plain
   language, with its key implementation decisions, so use it when asked what a PR does or to explain
-  a PR. Drafts comments but never posts unprompted.
+  a PR, or to show what a PR changes in practice. Drafts comments but never posts unprompted.
 compatibility: claude-code cursor codex gemini-cli opencode
 allowed-tools:
   - Bash(git:*)
@@ -42,10 +42,10 @@ pull request. Nothing is posted without explicit confirmation.
 The skill works the same way whether the pull request is yours or someone else's, but a few phases
 differ, and it establishes which in Phase 1.
 
-- **Reviewing someone else's** — the output helps you decide what to raise, and Phase 9 drafts
+- **Reviewing someone else's** — the output helps you decide what to raise, and Phase 10 drafts
   comments to leave on their pull request.
 - **Reviewing your own**, before asking for review or after pushing changes — the output is a list
-  of things to fix while it is still cheap and private. Phase 9 offers to fix them or hand them to
+  of things to fix while it is still cheap and private. Phase 10 offers to fix them or hand them to
   `tend-pr` instead of drafting comments to post on your own pull request. This is the pass a bot
   would have run for you on push, so run it before you put the request in front of a colleague.
 
@@ -82,12 +82,12 @@ gh pr view <number> [-R owner/repo] --json number,title,body,url,state,isDraft,b
 ```
 
 Keep the number, title, body, URL, base branch, head branch, head SHA, and `owner/repo`. The body
-matters: the author's stated intent is what you check the implementation against in Phase 7.
+matters: the author's stated intent is what you check the implementation against in Phase 8.
 
 ### Whose is it
 
-Compare the author against `gh api user --jq .login`. This decides the framing in Phase 8 and the
-behaviour of Phase 9. Say which mode you are in, so the user can correct you when they are
+Compare the author against `gh api user --jq .login`. This decides the framing in Phase 9 and the
+behaviour of Phase 10. Say which mode you are in, so the user can correct you when they are
 reviewing a colleague's work on a shared branch or looking at their own from a reviewer's seat.
 
 ### Summary
@@ -135,7 +135,7 @@ Before using the checkout, reconcile it against the pull request:
   and stating which files were left out. Findings about a half-finished edit waste the user's time.
 
 Set the workspace to the repository or the existing worktree path, and record that **you did not
-create it**. Phase 10 depends on this.
+create it**. Phase 11 depends on this.
 
 ### B. Isolation was requested, or the branch is not here
 
@@ -272,7 +272,7 @@ movement on the base branch.
 
 Filter and say what you filtered: lock files, generated and built output, vendored directories,
 binaries and LFS pointers, bulk data and snapshot fixtures. If everything filters out, say so and
-skip to Phase 9.
+skip to Phase 10.
 
 ### Count changed lines by kind
 
@@ -386,7 +386,95 @@ the user to find out. Ask first, or leave it as a stated uncertainty.
 
 ---
 
-## Phase 6: Review passes
+## Phase 6: Demonstrate the change
+
+Run the same thing against the base and against the head, and put the two results side by side. An
+observed difference shows the reader what the change does faster than any description. A
+demonstration that shows no difference, or the wrong one, is a finding.
+
+### Does a demonstration apply
+
+- **No observable behaviour changes** (documentation, CI, formatting, a dependency bump with no
+  API change): skip the phase and say why in one line.
+- **A refactor that claims to preserve behaviour:** demonstrate only when an existing test or
+  command already exercises the changed code. Identical output on both sides is the result.
+- **Anything else:** continue.
+
+### Pick the smallest demonstration
+
+Take the first one that fits:
+
+1. **A test the pull request adds or changes.** Run it on both sides. It should fail on the base
+   and pass on the head. Copy the test file into the base tree; never edit the head. A new test
+   that also passes on the base is a finding: it does not test the change.
+2. **A short script or command.** A few lines that call the changed function, API, or CLI with the
+   input from the Phase 4 "problem", and print the result. Write it to a temporary directory
+   outside both trees (the session scratchpad if the harness has one, otherwise `mktemp -d`), so
+   no checkout gains files. Run the identical script on both sides.
+3. **A rendered result.** For a visual change (UI, plot, generated document), a pair of screenshots
+   or rendered files, saved to the same temporary directory.
+
+### Cost gate
+
+Run the demonstration without asking when all of these are true:
+
+- The workspace already has a working environment (the one Phase 5 used, or an existing virtualenv,
+  R library, or `node_modules`), or one standard setup command (`uv sync`, `npm ci`) creates it.
+- Each side finishes in about a minute.
+- It needs no network access beyond package installs, no credentials, no external services, and no
+  long-running process such as an app server.
+- The pull request does not change dependencies, so both sides can use the same environment.
+
+Otherwise, say what demonstration you would run and what it costs (a build step, a server,
+credentials, a second environment, an estimate in minutes), and ask. A visual change that needs a
+running app for its screenshots always goes to this question.
+
+The demonstration executes the pull request's code. On someone else's pull request, if the code
+path it exercises writes outside the workspace, makes network calls, or reads credentials, ask
+before running it, even when the cost gate passes.
+
+### Set up the base side
+
+Do not switch branches in the workspace to get the base. Create a detached worktree at the merge
+base from Phase 3:
+
+```
+git -C <repo> worktree add --detach /Users/josh/git_repos/worktrees/<repo>/pr-review-<number>-base <merge-base>
+```
+
+Do the Phase 2 leftover check against this path first. Record that **you created the base
+worktree**; Phase 11 removes it.
+
+Point one environment at each tree in turn, rather than building a second environment:
+
+- **Python:** `PYTHONPATH=<tree>/<package root>`. An editable install can shadow that path, so
+  print `<module>.__file__` on each side and confirm each run imported its own tree.
+- **R:** `pkgload::load_all("<tree>")` at the top of the script.
+- **JavaScript and TypeScript:** run from each tree. A required build step counts toward the cost
+  gate.
+- **Anything else:** use the project's own run command from each tree, and confirm which tree each
+  run used.
+
+### Record the result
+
+Keep:
+
+- the command or script, summarised in one line when it is longer than about fifteen lines;
+- the base output and the head output, trimmed to the lines that show the difference, and say when
+  you trimmed;
+- one sentence that says what the difference shows.
+
+Compare the result against the pull request's description. When the head does not do what the
+description promises, or the base already behaves correctly, record a finding marked `[demo]`; it
+goes through Phase 9 with the others. When the demonstration fails for a reason unrelated to the
+change (a missing system library, a broken environment), report it under "Not covered" and do not
+record a finding.
+
+Print the before and after as soon as you have it, as with the Phase 4 explanation.
+
+---
+
+## Phase 7: Review passes
 
 Follow `references/review-dimensions.md`: choose the applicable dimensions, dispatch them the way
 your harness allows, and verify every finding against the code before it goes further.
@@ -403,7 +491,7 @@ the pull request claims, for someone who was not there when you wrote it.
 
 ---
 
-## Phase 7: Read it yourself
+## Phase 8: Read it yourself
 
 Put the pass results aside and read the important changed files the way a reviewer would.
 
@@ -418,7 +506,7 @@ ones no automated pass produces.
 
 ---
 
-## Phase 8: Present findings
+## Phase 9: Present findings
 
 Merge duplicates across passes into one finding naming each source, resolve severity conflicts in
 favour of the highest, and group by file with severity ordering inside each file.
@@ -453,6 +541,12 @@ call.]
 does, the key decisions with their alternatives, the file map, and where to start reading. Same
 tone rules; no analogies.]
 
+### Before and after
+
+[The Phase 6 demonstration: the command, script, or test; the base output; the head output; and one
+sentence on what the difference shows. Screenshots and rendered files by path. When the phase was
+skipped, one line saying why; when the reason was cost, also what the demonstration would take.]
+
 ### Verdict
 
 [Two or three sentences. Is this broadly sound, and what is the one thing to look at first.]
@@ -475,8 +569,9 @@ request.]
 
 ### Not covered
 
-[Filtered files, skipped dimensions, checks that could not run, uncommitted or unpushed work
-excluded in Phase 2, and how many candidate findings were discarded in verification.]
+[Filtered files, skipped dimensions, checks that could not run, a demonstration that was skipped
+or failed for environment reasons, uncommitted or unpushed work excluded in Phase 2, and how many
+candidate findings were discarded in verification.]
 ```
 
 On your own pull request, drop the diplomatic framing. "This will break for empty input" is more
@@ -484,7 +579,7 @@ useful to you than "consider whether empty input is handled".
 
 ---
 
-## Phase 9: What to do with the findings
+## Phase 10: What to do with the findings
 
 ### Someone else's pull request
 
@@ -519,10 +614,22 @@ someone. That is a useful result, not an empty one.
 
 ---
 
-## Phase 10: Cleanup
+## Phase 11: Cleanup
 
-**Only clean up what you created.** If Phase 2 used an existing checkout, there is nothing to clean
-up: say that the checkout was left as it was found, and stop. Do not remove a worktree, delete a
+**Only clean up what you created.**
+
+If Phase 6 created a base worktree, remove it in every case below. It is detached, so it has no
+branch, and nothing in it is the user's work:
+
+```
+git -C <repo> worktree remove /Users/josh/git_repos/worktrees/<repo>/pr-review-<number>-base --force
+```
+
+Keep it only when the user asks to, and then give them that command. Leave the Phase 6 scripts and
+screenshots in the temporary directory, and give its path in the report.
+
+If Phase 2 used an existing checkout, there is nothing else to clean up: say that the checkout was
+left as it was found, and stop. Do not remove a worktree, delete a
 branch, switch branches, or discard anything in a workspace that existed before this skill ran.
 
 If Phase 2 created a worktree, ask whether to keep it:
@@ -559,6 +666,8 @@ generating build output, restore it and say what you restored.
   show the error.
 - **Local checkout diverged from the pull request head** → show both and ask. Never reconcile it
   yourself; the user's unpushed commits are not yours to rebase away.
+- **The base worktree cannot be created, or the demonstration will not run on either side** →
+  skip Phase 6, say why under "Not covered", and continue. The review does not depend on it.
 - **Every pass fails** → present the Phase 4 explanation, the diff summary, the Phase 5 check
-  results, and your own reading from Phase 7, and say plainly that the structured passes were
+  results, and your own reading from Phase 8, and say plainly that the structured passes were
   unavailable. The explanation does not depend on the passes and is still worth having.
