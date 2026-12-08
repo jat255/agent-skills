@@ -1,0 +1,564 @@
+---
+name: review-pr
+description: |
+  Review a pull request, yours or someone else's, and present structured findings to whoever is
+  reviewing. Runs the project's own checks against the change and works through structured review
+  passes. Reviews a branch you already have checked out in place, or checks the PR out in an
+  isolated worktree when you do not have it. Use when asked to review a PR, look at a PR, give
+  feedback on a PR, or check over your own PR before asking for review, given a number, a GitHub
+  URL, or nothing when the current branch has one. Also explains what a pull request does in plain
+  language, with its key implementation decisions, so use it when asked what a PR does or to explain
+  a PR. Drafts comments but never posts unprompted.
+compatibility: claude-code cursor codex gemini-cli opencode
+allowed-tools:
+  - Bash(git:*)
+  - Bash(gh:*)
+  - Bash(make:*)
+  - Read
+  - Glob
+  - Grep
+  - mcp__t3-code__t3_worktree_status
+  - mcp__t3-code__t3_worktree_handoff
+---
+
+# Review PR
+
+Take a pull request, get it into a workspace, review it properly, and hand back a plain-language
+account of what it does alongside a structured analysis of where to spend attention.
+
+**This is the review.** No bot has looked at this pull request and none will. Nothing was posted
+automatically, and no automated pass flagged the obvious problems before a human arrived. Whatever
+this misses reaches the base branch unless someone catches it unaided.
+
+That raises the bar, because there is no second net underneath. It also means the mechanical
+problems are all still present, since nothing swept them up, so expect to spend effort on things an
+automated reviewer elsewhere would have handled already.
+
+**It informs the review; it does not replace it.** Findings go to the person running it, not to the
+pull request. Nothing is posted without explicit confirmation.
+
+## Two modes
+
+The skill works the same way whether the pull request is yours or someone else's, but a few phases
+differ, and it establishes which in Phase 1.
+
+- **Reviewing someone else's** — the output helps you decide what to raise, and Phase 9 drafts
+  comments to leave on their pull request.
+- **Reviewing your own**, before asking for review or after pushing changes — the output is a list
+  of things to fix while it is still cheap and private. Phase 9 offers to fix them or hand them to
+  `tend-pr` instead of drafting comments to post on your own pull request. This is the pass a bot
+  would have run for you on push, so run it before you put the request in front of a colleague.
+
+`tend-pr` covers the neighboring case: an open pull request that already has feedback on it. Use
+this skill to *find* problems, and `tend-pr` to *act on* what reviewers said.
+
+## Arguments
+
+A pull request number (`1234`) or a GitHub URL
+(`https://github.com/posit-dev/py-shiny/pull/1234`).
+
+If nothing is given, try `gh pr view --json number` for the current branch and use that, saying
+which pull request you picked. If the branch has none, ask.
+
+Validate before putting anything in a command. A bare number must match `^[0-9]+$`. A URL must
+match `^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$`. Reject anything with
+shell metacharacters and ask again.
+
+## Shared references
+
+`references/review-dimensions.md` and `references/project-checks.md`, alongside this skill, define
+the review passes and the check-running procedure. They are shared with `create-pr` and `tend-pr`
+so the three cannot drift apart. Read them at the phases that call for them.
+
+---
+
+## Phase 1: Resolve the pull request
+
+For a bare number, use the current repository. For a URL, extract `owner/repo` and pass
+`-R owner/repo`.
+
+```
+gh pr view <number> [-R owner/repo] --json number,title,body,url,state,isDraft,baseRefName,headRefName,headRefOid,isCrossRepository,additions,deletions,changedFiles,author
+```
+
+Keep the number, title, body, URL, base branch, head branch, head SHA, and `owner/repo`. The body
+matters: the author's stated intent is what you check the implementation against in Phase 7.
+
+### Whose is it
+
+Compare the author against `gh api user --jq .login`. This decides the framing in Phase 8 and the
+behaviour of Phase 9. Say which mode you are in, so the user can correct you when they are
+reviewing a colleague's work on a shared branch or looking at their own from a reviewer's seat.
+
+### Summary
+
+Show number, title, URL, additions and deletions across changed files, `base ← head`, and the
+author, before doing anything expensive.
+
+### Is it ready to review
+
+Check, and warn without blocking:
+
+- **Draft status** from `isDraft`. Someone else's draft may still deserve early architectural
+  feedback; your own draft is exactly when this skill is most useful.
+- **CI status** via `gh pr checks <number>`. Failing checks mean work the author already knows
+  about. Pending checks mean findings may be overtaken.
+- **Movement since the last review.** Compare the latest review timestamp from
+  `gh pr view <number> --json reviews` against the head commit date. If there are commits since the
+  last review, say what changed; if nobody has reviewed it, say that.
+
+Report and ask whether to continue. This is advice, not a gate.
+
+---
+
+## Phase 2: Choose a workspace
+
+Work out where to review from before creating anything. Three cases, in order.
+
+### A. The branch is already checked out
+
+Check whether the head branch is here: compare `git branch --show-current`, and look through
+`git worktree list --porcelain` for the branch in another worktree of this repository. This is the
+normal case for your own pull request, and it needs no worktree at all.
+
+Before using the checkout, reconcile it against the pull request:
+
+- **Compare `git rev-parse HEAD` against the pull request's head SHA.** If they match, continue.
+  - **Local is ahead** (commits not yet pushed) → say so and ask which to review. Default to the
+    local HEAD, since that is what will be pushed, and note in the output that the review covers
+    unpushed work the pull request does not yet show.
+  - **Local is behind** → offer `git pull --ff-only`. If the user declines, review the local state
+    and say clearly that the pull request contains commits the review did not cover.
+  - **Diverged** → do not guess. Show both and ask.
+- **Check `git status --porcelain`.** Uncommitted changes mean work in progress sitting on top of
+  the change under review. Show them and ask whether to include them. Default to reviewing `HEAD`
+  and stating which files were left out. Findings about a half-finished edit waste the user's time.
+
+Set the workspace to the repository or the existing worktree path, and record that **you did not
+create it**. Phase 10 depends on this.
+
+### B. Isolation was requested, or the branch is not here
+
+Create a worktree when the branch is not checked out, when the pull request belongs to another
+repository, or when the user wants isolation so they can keep working while the review runs.
+
+**Locate the repository.** For a bare number, the current one. For a URL, look for
+`~/git_repos/<repo>`. If it is not there, stop and ask where the clone is rather than cloning one.
+
+**Create the worktree.** Worktrees go in `/Users/josh/git_repos/worktrees/<repo>/`, one directory
+per piece of work named `<number>-<slug>`, where the slug is a short semantic description from the
+head branch or the title. For pull request 1234 on py-shiny about checkbox keys, that is
+`~/git_repos/worktrees/py-shiny/1234-checkbox-int-keys`. Create the `<repo>` directory if it is
+missing.
+
+Pass the directory to git rather than changing into it. `git -C <repo> ...` keeps each command
+independent, which matters because parallel calls can share a shell and a `cd` in one leaks into
+another, sending a command at the wrong repository.
+
+Check for leftovers from a previous review:
+
+```
+git -C <repo> worktree list
+git -C <repo> branch --list pr-review-<number>
+```
+
+If either exists, run `git -C <worktree> status --porcelain` first. Uncommitted changes there may
+be the user's own notes or experiments, so show them and ask before removing anything. Once it is
+clear, or the user confirms:
+
+```
+git -C <repo> worktree remove <worktree> --force
+git -C <repo> branch -D pr-review-<number>
+```
+
+Only ever remove a worktree at the path this skill would have created, and only ever delete a
+branch named `pr-review-<number>`. Never remove the worktree you are currently in, and never delete
+a branch you did not create. If removal fails, show the error and stop; do not work around it by
+choosing another name, because a stale worktree usually means something else is going on.
+
+**In T3 Code, hand the thread off to the worktree.** Use this route when all of these are true:
+
+- The `t3_worktree_handoff` tool is available (load it with ToolSearch if it is deferred).
+- `t3_worktree_status` reports that this thread has no worktree attached.
+- The pull request belongs to the repository that is this thread's project root. The handoff
+  always branches from the thread's own project, so a pull request against another clone takes
+  the plain git route below.
+
+Otherwise skip to the plain git route below.
+
+Do the leftover check above first, against the T3 path
+`/Users/josh/git_repos/worktrees/<repo>/pr-review-<number>`. T3 names the worktree folder after
+the branch, so the folder is `pr-review-<number>`, not `<number>-<slug>`. Then fetch the head
+commit so it exists locally, without creating a branch (the handoff creates the branch itself and
+fails when it already exists):
+
+```
+git -C <repo> fetch origin pull/<number>/head --quiet
+git -C <repo> cat-file -e <headRefOid>^{commit}
+```
+
+Call `t3_worktree_handoff` with:
+
+- `branch`: `pr-review-<number>`
+- `baseRef`: the `headRefOid` from Phase 1, so the worktree starts at exactly the commit under
+  review
+- `startFromOrigin`: `false`, because the base is a commit SHA, not a remote branch
+- `continuationPrompt`: everything the next turn needs, since the move ends this session. Include
+  the skill name, the pull request URL, number, `owner/repo`, base and head branch names,
+  `headRefOid`, `isCrossRepository`, the review mode (yours or someone else's), anything the user
+  decided in Phase 1, and the instruction to resume at "After the T3 handoff" in Phase 2.
+
+The handoff must be the last tool call of the turn. Before calling it, tell the user that the
+thread is moving to the worktree and the review continues there.
+
+**After the T3 handoff.** In the resumed turn, the thread runs inside the new worktree. Confirm
+`git rev-parse HEAD` equals `headRefOid`; if it does not, stop and show both. Then run the
+upstream and `github-pr-owner-number` commands below, with `<repo>` replaced by the worktree path
+(they edit the shared repository config, so either path works). Record that **you created this
+worktree through T3**, and continue with "Load the repo's conventions".
+
+**Plain git route.** Fetch and create:
+
+```
+git -C <repo> fetch origin pull/<number>/head:pr-review-<number> --quiet
+git -C <repo> worktree add <worktree> pr-review-<number>
+```
+
+Link the branch to the pull request, so the GitHub Pull Requests extension in VS Code or Positron
+shows the PR view when the user opens the worktree. A `pull/<number>/head` fetch leaves the branch
+with no upstream, and the extension finds a checkout's pull request from its upstream or from its
+own config key. When `isCrossRepository` is false, track the head branch:
+
+```
+git -C <repo> fetch origin <headRefName> --quiet
+git -C <repo> branch --set-upstream-to=origin/<headRefName> pr-review-<number>
+```
+
+In every case, including forks where there is no `origin` branch to track, set the extension's key,
+where `<owner>/<repo>` is the base repository:
+
+```
+git -C <repo> config --replace-all branch.pr-review-<number>.github-pr-owner-number "<owner>#<repo>#<number>"
+```
+
+Record that **you created this worktree**.
+
+### C. Neither works
+
+If the branch is not checked out and there is no local clone, say so and stop. Do not clone
+unprompted.
+
+### Load the repo's conventions
+
+Read the context files listed in `references/review-dimensions.md`, from the workspace you settled
+on, not from wherever this skill was invoked. A pull request against another repository is judged by
+that repository's conventions. Say which files you loaded.
+
+---
+
+## Phase 3: The diff
+
+Run everything below with `git -C <workspace>`, whether that is a worktree or an existing checkout.
+
+```
+git -C <workspace> fetch origin <base> --quiet
+git -C <workspace> diff origin/<base>...HEAD --stat
+git -C <workspace> diff origin/<base>...HEAD --name-only
+```
+
+Confirm the merge base with `git -C <workspace> merge-base origin/<base> HEAD`. If there is no
+common ancestor, warn and fall back to a two-dot diff, noting that it will include unrelated
+movement on the base branch.
+
+Filter and say what you filtered: lock files, generated and built output, vendored directories,
+binaries and LFS pointers, bulk data and snapshot fixtures. If everything filters out, say so and
+skip to Phase 9.
+
+### Count changed lines by kind
+
+The headline additions and deletions treat a one-line fix with three hundred lines of tests the same
+as three hundred lines of new behaviour. Split the count so the reader knows how much code under
+review changes what the software does.
+
+Get per-file counts across every changed file, including the ones filtered above:
+
+```
+git -C <workspace> diff origin/<base>...HEAD --numstat
+```
+
+Put each file in exactly one bucket, by its role in this repository:
+
+- **Functional** — code that ships and runs: library and application source, and scripts or
+  templates the package installs or executes at runtime.
+- **Tests** — test files, test helpers, fixtures, and snapshots. Use the repository's own layout
+  (`tests/`, `tests/testthat/`, `__tests__/`, `test_*.py`, `*_test.go`, `*.test.ts`, `*.spec.ts`,
+  and similar) rather than guessing from the file name alone.
+- **Other** — everything else: CI and workflow files (`.github/`, and similar), documentation,
+  changelogs, examples, build and packaging configuration, dependency manifests, lock files, and
+  generated output.
+
+When a file fits more than one bucket (an example app the docs build executes, a helper used by
+both the library and its tests), choose the bucket that matches what a change to it affects, and
+list it as a judgment call in the report.
+
+Then sum each bucket with git rather than by hand, passing that bucket's file list as pathspecs:
+
+```
+git -C <workspace> diff origin/<base>...HEAD --shortstat -- <functional files>
+git -C <workspace> diff origin/<base>...HEAD --shortstat -- <test files>
+git -C <workspace> diff origin/<base>...HEAD --shortstat -- <other files>
+```
+
+The three buckets must add up to the total from `--shortstat` with no pathspec. If they do not, a
+file is missing or counted twice; fix the classification before reporting. Binary files have no
+line counts (`-` in `--numstat`), so report them as a file count in their bucket.
+
+Report how much of **Other** is filtered or generated content, since a lock file update can be
+thousands of lines that need no reading. If the total differs from the Phase 1 additions and
+deletions, say why: unpushed commits, excluded uncommitted work, or a base branch that moved.
+
+Estimate the size. Past roughly 80k tokens, switch to the slicing strategy in
+`references/review-dimensions.md` and say how you split it.
+
+---
+
+## Phase 4: Explain the change
+
+Before the slow phases, work out what the change actually does and say it in plain language. This
+is the part of the output that gets read first, and on unfamiliar code it is what makes the findings
+legible at all. Print it as soon as you have it, then continue; do not hold it until the end.
+
+Build it from the diff and the changed files, not from the pull request description. The description
+is a claim about the change, and reading it back as explanation launders the author's intent into
+apparent fact. Read the code, say what it does, and then say where the description and the code
+disagree.
+
+Cover, in this order:
+
+- **The problem.** What was wrong or missing before, stated as what a user or a caller hit, not as
+  an abstraction. "Passing an integer key raised `KeyError` on the second render" beats "improves
+  key handling".
+- **What it does.** The mechanism, in plain language: what now happens instead, and where the
+  behaviour changes.
+- **Key decisions.** The choices a reader would otherwise have to reverse-engineer, each with the
+  alternative that was available and what it would have cost. If the reason is not in the diff or
+  the description, say the reason is not stated rather than supplying a plausible one.
+- **File map.** One line per changed file saying what that file contributes. Past roughly twenty
+  files, group by directory or by concern instead, and say which files you grouped.
+- **Start reading at.** Two or three `file:line` anchors, in the order that makes the rest of the
+  change make sense.
+
+### Tone
+
+Write for a competent engineer who has not read this code. That is the whole brief.
+
+- **No analogies.** Name the real mechanism. Reach for a comparison only when the mechanism has no
+  name a reader could look up, and then keep it to one clause.
+- **Keep the domain vocabulary.** Say "merge base", "reactive context", "connection pool". Define a
+  term on first use when it is specific to this repository; do not replace it with a vaguer word.
+- **No talking down.** No "imagine you have a box of…", no "basically", no exclamation, no
+  reassurance about how simple it is.
+- **Concrete over general.** Actual names, actual values, actual error text.
+
+Plainness comes from short sentences and real nouns, not from simplified concepts.
+
+---
+
+## Phase 5: Run the checks
+
+Follow `references/project-checks.md`, running in the workspace.
+
+Unless a user explicitly specifies, if the remote PR's CI checks are green, rely on the CI findings
+and skip running the checks locally.
+
+If you do want to run the checks locally, ask before running, and offer the scoped alternative:
+the tests covering the changed paths, or the fast subset. On someone else's change the suite
+may be long and the user may only want a reading. On your own you have probably run it already,
+so ask rather than repeating it.
+
+This is worth the time here more than anywhere else in the workflow. CI on these repositories may
+be thin or absent, so a green pull request page is not evidence that the change works.
+
+Distinguish failures the change caused from failures already on the base branch. Check out the base
+branch and re-run if that is quick; otherwise read the failure, say which you believe it is, and
+how confident you are. When reviewing in an existing checkout, do not switch branches underneath
+the user to find out. Ask first, or leave it as a stated uncertainty.
+
+---
+
+## Phase 6: Review passes
+
+Follow `references/review-dimensions.md`: choose the applicable dimensions, dispatch them the way
+your harness allows, and verify every finding against the code before it goes further.
+
+Give each pass the changed files, the diff, the repo context from Phase 2, paths relative to the
+workspace, and the pull request's stated intent from its description.
+
+If a pass fails or times out, say which dimension was lost and ask whether to continue. Do not
+present a partial review as a complete one.
+
+Reviewing your own work does not lower the bar. The temptation is to read the diff as you intended
+it rather than as it is, so lean harder on the description as the contract: does the code do what
+the pull request claims, for someone who was not there when you wrote it.
+
+---
+
+## Phase 7: Read it yourself
+
+Put the pass results aside and read the important changed files the way a reviewer would.
+
+The passes work at the level of patterns. This phase is for what only appears when someone holds
+the whole change at once: components that each work but do not fit together, assumptions one side
+makes that the other does not honour, contracts changed at one end only, failures that will be
+silent in production, and the gap between what the description says and what the code does. Ask
+what a user of this library will hit that the tests do not.
+
+Mark anything found here as `[holistic]`. These are usually the findings worth the most, and the
+ones no automated pass produces.
+
+---
+
+## Phase 8: Present findings
+
+Merge duplicates across passes into one finding naming each source, resolve severity conflicts in
+favour of the highest, and group by file with severity ordering inside each file.
+
+The report opens with the Phase 4 explanation. Regenerate it rather than pasting it back: the review
+passes and your own reading will have corrected some of what you believed about the change, and the
+explanation is worth more than the findings to a reader who has not seen the code. Where the passes
+contradicted the account you printed in Phase 4, say what you had wrong.
+
+```
+## PR #<number>: <title>
+
+<url>
+<additions>+ / <deletions>- across <changedFiles> files
+<base> ← <head> · by <author>
+Reviewed from: <workspace path, and whether it is your checkout or a created worktree>
+
+| Kind       | Files | Added | Deleted |
+|------------|------:|------:|--------:|
+| Functional |   <n> |  +<n> |    -<n> |
+| Tests      |   <n> |  +<n> |    -<n> |
+| Other      |   <n> |  +<n> |    -<n> |
+| **Total**  |   <n> |  +<n> |    -<n> |
+
+[One line under the table: what Other consists of (CI, docs, config, lock files) and how many of
+its lines are generated or filtered; binary files by bucket; and any files classified by judgment
+call.]
+
+### What this PR does
+
+[The Phase 4 explanation, corrected by what the later phases found: the problem, what the change
+does, the key decisions with their alternatives, the file map, and where to start reading. Same
+tone rules; no analogies.]
+
+### Verdict
+
+[Two or three sentences. Is this broadly sound, and what is the one thing to look at first.]
+
+[Counts by severity. Checks run and their result. Dimensions skipped and why.]
+
+### Findings
+
+#### CRITICAL (<n>)
+<file>:<line> — <what is wrong>
+  → <why it matters, and what to do instead>
+
+[Then HIGH, MEDIUM, LOW, INFO in the same shape. Omit any level with no findings.]
+
+### Worth saying
+
+[Only when something is genuinely well done. Omit the section rather than padding it; generic
+praise makes the findings above read as generic too. Skip this entirely on your own pull
+request.]
+
+### Not covered
+
+[Filtered files, skipped dimensions, checks that could not run, uncommitted or unpushed work
+excluded in Phase 2, and how many candidate findings were discarded in verification.]
+```
+
+On your own pull request, drop the diplomatic framing. "This will break for empty input" is more
+useful to you than "consider whether empty input is handled".
+
+---
+
+## Phase 9: What to do with the findings
+
+### Someone else's pull request
+
+Offer to turn the findings into comments they can actually leave. Optional; the user may prefer to
+write their own.
+
+Draft each one as a reviewer would say it: anchored to a file and line, specific about the problem,
+and phrased as a question where you are not certain. Skip anything not worth an author's time. A
+review of twenty comments gets skimmed; five good ones get acted on.
+
+Show the drafts, let the user edit, cut, or reorder, then ask:
+
+- **Copy them out** — the default. Print them ready to paste into GitHub.
+- **Post them** — only on explicit confirmation, and only after the user has seen the exact text.
+  Use `gh pr review <number> --comment --body-file <path>` for a summary, or the review comments
+  API for line-anchored ones. Never approve or request changes on their behalf; that judgment
+  carries their name.
+
+### Your own pull request
+
+Do not draft comments to post. Offer instead:
+
+- **Fix them now** — work through the findings in the current checkout. Sensible when they are
+  small and the pull request has no reviews yet. Re-run the Phase 5 checks afterwards, and do not
+  amend or force-push a branch someone has already reviewed without saying so.
+- **Hand off to `tend-pr`** — the better route when the pull request already has feedback, so the
+  fixes land alongside the reviewers' points in one pass with proper replies.
+- **Just the list** — print the findings to work through by hand.
+
+If the review was clean, say so plainly and say the pull request is ready to put in front of
+someone. That is a useful result, not an empty one.
+
+---
+
+## Phase 10: Cleanup
+
+**Only clean up what you created.** If Phase 2 used an existing checkout, there is nothing to clean
+up: say that the checkout was left as it was found, and stop. Do not remove a worktree, delete a
+branch, switch branches, or discard anything in a workspace that existed before this skill ran.
+
+If Phase 2 created a worktree, ask whether to keep it:
+
+- **Discard** (default): `git -C <repo> worktree remove <worktree> --force`, then
+  `git -C <repo> branch -D pr-review-<number>`. If cleanup fails, warn but do not treat it as
+  fatal.
+- **Keep**: give the path and both cleanup commands for later. Useful when the user wants to keep
+  poking at the change or test it against something else.
+
+If the worktree came from the T3 handoff, this thread is running inside it, and a thread must
+never remove its own worktree. Do not offer to discard it. Give the path and the two cleanup
+commands, run from the main checkout once the user is done with the thread:
+
+```
+git -C <repo> worktree remove /Users/josh/git_repos/worktrees/<repo>/pr-review-<number> --force
+git -C <repo> branch -D pr-review-<number>
+```
+
+Deleting the thread in T3 leaves the worktree on disk, so these commands are still needed.
+
+If Phase 5 changed the workspace at all, by switching branches to compare against the base or by
+generating build output, restore it and say what you restored.
+
+---
+
+## When things fail
+
+- **`gh` not authenticated** → `gh auth login`.
+- **Pull request not found** → check the number and the repository; a URL for a repo you cannot
+  access fails the same way.
+- **No local clone and the branch is not checked out** → ask where it is. Do not clone unprompted.
+- **Worktree creation fails** → clean up the stale worktree and branch, retry once, then stop and
+  show the error.
+- **Local checkout diverged from the pull request head** → show both and ask. Never reconcile it
+  yourself; the user's unpushed commits are not yours to rebase away.
+- **Every pass fails** → present the Phase 4 explanation, the diff summary, the Phase 5 check
+  results, and your own reading from Phase 7, and say plainly that the structured passes were
+  unavailable. The explanation does not depend on the passes and is still worth having.
