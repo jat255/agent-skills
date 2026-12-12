@@ -248,6 +248,46 @@ Record that **you created this worktree**.
 If the branch is not checked out and there is no local clone, say so and stop. Do not clone
 unprompted.
 
+### Rebase a stale stack before reviewing
+
+A pull request that was stacked on another one can keep that parent's commits after the parent
+merges. This happens when the parent was rebased, amended, or squashed before it merged, so the
+base branch has different copies of the same work. The diff then mixes the parent's old work into
+this review, the line counts are wrong, and the pull request often conflicts with its base. Fix
+this before Phase 3, so that every later phase reviews the tree that would merge.
+
+Check for it:
+
+```
+git -C <workspace> fetch origin <base> --quiet
+git -C <workspace> log --oneline origin/<base>..HEAD
+git -C <workspace> cherry -v origin/<base> HEAD
+```
+
+The stack is stale when the oldest commits in that log belong to a parent pull request that has
+merged. Signs: the description says "stacked on" a pull request whose state is `MERGED`; the
+subjects of those commits match commits on the base branch; `mergeable` is `CONFLICTING`. Find the
+last commit of the parent's work (`<last-stale>`). If the boundary is not clear, show the log and
+ask.
+
+Then:
+
+- **In a worktree you created**, rebase only this pull request's own commits onto the base. Do it
+  without asking, because the branch is a local review copy:
+
+  ```
+  git -C <workspace> rebase --onto origin/<base> <last-stale>
+  ```
+
+  If the rebase stops on a conflict, run `git -C <workspace> rebase --abort`. Then review the
+  original head and report the stale stack as a HIGH finding, with the conflicting files.
+- **In an existing checkout**, the branch belongs to the user. Ask before you rebase it.
+
+Never push the rebased branch during the review. In the report, give the SHAs of the rebased head and
+the original head. Record the stale stack as a HIGH finding, so the author knows to push the
+rebase and update a "stacked on" line in the description. CI results describe the original head and
+not the rebased tree, so on a stale stack run the Phase 5 checks locally.
+
 ### Load the repo's conventions
 
 Read the context files listed in `references/review-dimensions.md`, from the workspace you settled
@@ -369,7 +409,8 @@ Plainness comes from short sentences and real nouns, not from simplified concept
 Follow `references/project-checks.md`, running in the workspace.
 
 Unless a user explicitly specifies, if the remote PR's CI checks are green, rely on the CI findings
-and skip running the checks locally.
+and skip running the checks locally. The exception is a branch you rebased in Phase 2, because CI
+did not test that tree.
 
 If you do want to run the checks locally, ask before running, and offer the scoped alternative:
 the tests covering the changed paths, or the fast subset. On someone else's change the suite
