@@ -7,8 +7,9 @@ description: |
   isolated worktree when you do not have it. Use when asked to review a PR, look at a PR, give
   feedback on a PR, or check over your own PR before asking for review, given a number, a GitHub
   URL, or nothing when the current branch has one. Also explains what a pull request does in plain
-  language, with its key implementation decisions, so use it when asked what a PR does or to explain
-  a PR, or to show what a PR changes in practice. Drafts comments but never posts unprompted.
+  language, with its key implementation decisions and a file-by-file breakdown with line references,
+  so use it when asked what a PR does, to explain a PR, to walk through a PR file by file, or to show
+  what a PR changes in practice. Drafts comments but never posts unprompted.
 compatibility: claude-code cursor codex gemini-cli opencode
 allowed-tools:
   - Bash(git:*)
@@ -383,10 +384,54 @@ Cover, in this order:
 - **Key decisions.** The choices a reader would otherwise have to reverse-engineer, each with the
   alternative that was available and what it would have cost. If the reason is not in the diff or
   the description, say the reason is not stated rather than supplying a plausible one.
-- **File map.** One line per changed file saying what that file contributes. Past roughly twenty
-  files, group by directory or by concern instead, and say which files you grouped.
+- **File by file.** Each changed file and what changes in it, with line references. See "File-by-file
+  breakdown" below.
 - **Start reading at.** Two or three `file:line` anchors, in the order that makes the rest of the
   change make sense.
+
+### File-by-file breakdown
+
+Walk through every changed file, so a reader can review the change one file at a time without
+opening the diff first.
+
+**Order.** Arrange files in the order the change builds up, not alphabetically. Start with the code
+the rest depends on, such as a protocol, a data model, or a shared helper. Then cover the feature
+that uses it, the other consumers (another language's implementation, a UI), shared fixtures,
+tests, and packaging. Group files under a short heading for each layer, with one sentence on what
+the layer is.
+
+**Each file.** Give a heading with the repo-relative path and its line counts, such as
+`src/pkg/_driver.py` (+109 −22), and mark a new file "new". Under it, write one bullet for each
+distinct change. Each bullet names the function, class, or constant it touches, says what it now
+does and what it did before, and gives the reason when the code or the description states one.
+
+**Line references.** Every bullet that describes code has at least one `path:line` reference to the
+head side of the diff, the line where the named function, class, or block starts. For a range,
+write `path:120-184`. Take the numbers from the reviewed tree (`grep -n` in the workspace, or
+`git -C <workspace> show HEAD:<path> | grep -n`), never from memory or from hunk headers, and check
+each one before printing. When the harness renders links, write each reference as a Markdown link
+to the absolute path in the workspace, such as
+[`_driver.py:323`](/abs/workspace/src/pkg/_driver.py:323). In text bound for GitHub, link to the
+pull request's diff instead.
+
+**A large new file.** Split it into its sections, give each its line range and a sentence or two,
+and name the main functions in each with their lines.
+
+**Changes that reach past the feature.** When a change in a shared file also alters behaviour that
+existing callers see, mark that in bold. Reviewers need to know which parts of the diff are already
+in use and which are not yet called.
+
+**Short entries.** Summarise these in one line each:
+
+- Generated or synced copies and lock files: say what generates them and that CI checks them, if it
+  does.
+- Tests: describe the behaviours they cover, grouped, rather than listing every test name. Give the
+  line of the first test in each group.
+- Fixtures: say what the cases pin and how each suite reads them.
+
+**Close** with one or two sentences that name where the risk is concentrated, with line references.
+Past roughly forty files, cover the functional files in full and group the rest by directory, and
+say which files you grouped.
 
 ### Tone
 
@@ -579,8 +624,13 @@ call.]
 ### What this PR does
 
 [The Phase 4 explanation, corrected by what the later phases found: the problem, what the change
-does, the key decisions with their alternatives, the file map, and where to start reading. Same
-tone rules; no analogies.]
+does, the key decisions with their alternatives, and where to start reading. Same tone rules; no
+analogies.]
+
+### File by file
+
+[The Phase 4 file-by-file breakdown, with its line references checked again against the reviewed
+head. Correct any entry the later phases proved wrong.]
 
 ### Before and after
 
