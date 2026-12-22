@@ -20,6 +20,7 @@ allowed-tools:
   - Grep
   - mcp__t3-code__t3_worktree_status
   - mcp__t3-code__t3_worktree_handoff
+  - mcp__t3-code__link_pull_request
 ---
 
 # Review PR
@@ -96,6 +97,13 @@ reviewing a colleague's work on a shared branch or looking at their own from a r
 Show number, title, URL, additions and deletions across changed files, `base ← head`, and the
 author, before doing anything expensive.
 
+### Link the pull request in T3 Code
+
+If the `link_pull_request` tool is available (load it with ToolSearch if it is deferred), call it
+now with the pull request's `url`. T3 shows the pull request pane only for a thread with a linked
+pull request. Do this whether the review runs in place or in a worktree. The link stays with the
+thread through a worktree handoff. If the call fails, say so and continue with the review.
+
 ### Is it ready to review
 
 Check, and warn without blocking:
@@ -163,6 +171,9 @@ git -C <repo> worktree list
 git -C <repo> branch --list pr-review-<number>
 ```
 
+Match the worktree by its branch, `[pr-review-<number>]`, and use the path from that listing as
+`<worktree>`. The folder name varies, because T3 can add a hash to it.
+
 If either exists, run `git -C <worktree> status --porcelain` first. Uncommitted changes there may
 be the user's own notes or experiments, so show them and ask before removing anything. Once it is
 clear, or the user confirms:
@@ -172,8 +183,8 @@ git -C <repo> worktree remove <worktree> --force
 git -C <repo> branch -D pr-review-<number>
 ```
 
-Only ever remove a worktree at the path this skill would have created, and only ever delete a
-branch named `pr-review-<number>`. Never remove the worktree you are currently in, and never delete
+Only ever remove a worktree that is under `/Users/josh/git_repos/worktrees/<repo>/` and has
+`pr-review-<number>` checked out, and only ever delete a branch named `pr-review-<number>`. Never remove the worktree you are currently in, and never delete
 a branch you did not create. If removal fails, show the error and stop; do not work around it by
 choosing another name, because a stale worktree usually means something else is going on.
 
@@ -187,9 +198,8 @@ choosing another name, because a stale worktree usually means something else is 
 
 Otherwise skip to the plain git route below.
 
-Do the leftover check above first, against the T3 path
-`/Users/josh/git_repos/worktrees/<repo>/pr-review-<number>`. T3 names the worktree folder after
-the branch, so the folder is `pr-review-<number>`, not `<number>-<slug>`. Then fetch the head
+Do the leftover check above first. T3 chooses the folder name: the branch name, sometimes followed
+by a hash (`pr-review-<number>-<hash>`). Never build this path yourself. Then fetch the head
 commit so it exists locally, without creating a branch (the handoff creates the branch itself and
 fails when it already exists):
 
@@ -215,8 +225,8 @@ thread is moving to the worktree and the review continues there.
 **After the T3 handoff.** In the resumed turn, the thread runs inside the new worktree. Confirm
 `git rev-parse HEAD` equals `headRefOid`; if it does not, stop and show both. Then run the
 upstream and `github-pr-owner-number` commands below, with `<repo>` replaced by the worktree path
-(they edit the shared repository config, so either path works). Record that **you created this
-worktree through T3**, and continue with "Load the repo's conventions".
+(they edit the shared repository config, so either path works). Record the worktree path from
+`git rev-parse --show-toplevel` and that **you created this worktree through T3**, and continue with "Load the repo's conventions".
 
 **Plain git route.** Fetch and create:
 
@@ -732,11 +742,13 @@ If Phase 2 created a worktree, ask whether to keep it:
   poking at the change or test it against something else.
 
 If the worktree came from the T3 handoff, this thread is running inside it, and a thread must
-never remove its own worktree. Do not offer to discard it. Give the path and the two cleanup
-commands, run from the main checkout once the user is done with the thread:
+never remove its own worktree. Do not offer to discard it. Find the path with
+`git -C <repo> worktree list`, on the line for `[pr-review-<number>]`. Give that path and the two
+cleanup commands with it filled in, run from the main checkout once the user is done with the
+thread:
 
 ```
-git -C <repo> worktree remove /Users/josh/git_repos/worktrees/<repo>/pr-review-<number> --force
+git -C <repo> worktree remove <worktree> --force
 git -C <repo> branch -D pr-review-<number>
 ```
 
