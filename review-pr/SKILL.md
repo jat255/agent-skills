@@ -400,8 +400,8 @@ Phases 5 to 8 run, and what the user sees at each stop.
 
 ## Phase 4: Explain the change
 
-In guided mode, stops 1 to 3 of `references/guided-walkthrough.md` replace this phase. They use this phase's
-"File-by-file breakdown" and "Tone" sections; the rest of the phase describes report mode.
+In guided mode, stops 1 to 3 of `references/guided-walkthrough.md` replace this phase. Those stops
+use the "File-by-file breakdown" and "Tone" sections below; the rest describes report mode.
 
 Before the slow phases, work out what the change actually does and say it in plain language. This
 is the part of the output that gets read first, and on unfamiliar code it is what makes the findings

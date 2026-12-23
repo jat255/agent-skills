@@ -5,8 +5,8 @@ implementation afterwards. The unit of the walkthrough is the **decision**, and 
 evidence for one.
 
 There are four stops: Map, Decisions, Chunks, Findings. **Each stop is one message that ends your
-turn.** A stop fits on about one screen (roughly 350 words plus a diagram). When it runs longer, cut
-detail; the chunks at stop 3 have room for it.
+turn.** Stops 1 and 2 each fit on about one screen (roughly 350 words plus a diagram). When one runs
+longer, cut detail; the chunks at stop 3 have room for it.
 
 Every question to the reader is optional. "next" always moves to the next stop, and an unanswered
 question is never repeated.
@@ -136,10 +136,11 @@ Then open one chunk per turn, only those the reader picks:
 2. **A flow or sequence diagram,** when three or more parts interact.
 3. **One path traced end to end:** a real input, followed through the functions it reaches to the
    result, with a line reference at each step.
-4. **Its files,** using the "File-by-file breakdown" rules in `SKILL.md` Phase 4.
+4. **The rest of its files,** using the "File-by-file breakdown" rules in `SKILL.md` Phase 4: one
+   line for each change that the path did not already show.
 5. **Its parked questions,** answered in full and quoted by ID.
 
-End with the chunks that remain: `Next: C3, or "next" for the findings.`
+A chunk can take two screens (roughly 600 words). End with the chunks that remain: `Next: C3, or "next" for the findings.`
 
 ---
 
@@ -171,7 +172,8 @@ answer in one line and park the rest:
 <One-line answer.> Parked as P2, for C3 (<name>).
 ```
 
-Then return to the stop, and show the parked count in each later stop's heading.
+End that message with `"next" for <the next stop>.` and leave out the stop's own question, which the
+reader has already seen. Show the parked count in each later stop's heading.
 
 Answer in full straight away in two cases:
 
@@ -189,8 +191,10 @@ Use the first of these that the harness supports:
 1. **`html_render`** (T3 Code; load it and `html_preview` with ToolSearch if they are deferred).
    Load the `ui-restraint` skill first if it is available. Draw inline SVG or plain HTML boxes, with
    the theme variables that the tool describes and no fixed colors. Check it with `html_preview`
-   before you render it. It must be readable from 360 to 728 px wide, so stack the before and after
-   panels vertically when they do not fit side by side.
+   before you render it. It must be readable from 360 to 728 px wide. A vertical stack of boxes, with
+   a labeled `↓` between rows and two boxes side by side at most, fits both widths. T3 shows the
+   diagram above your message, so leave the diagram out of the message text and refer to it as "the
+   diagram above".
 2. **Mermaid,** where the chat renders it.
 3. **A text diagram** in a code block.
 
@@ -215,10 +219,11 @@ The reader can leave from any stop:
 | --- | --- |
 | "report" | Print the full Phase 9 report in its normal form, with everything known so far. |
 | "findings", or that the design is wrong | Go to stop 4. |
-| "done" | Go to Phase 11. |
+| "done" | Say that the review is incomplete and what did not run, then give the findings confirmed so far in one line each. Go to Phase 11. |
 
-A rejected design is itself a design-level finding, with the reader's reason. After the first two,
-list the chunks that were not opened under "Not covered". Phase 11 cleanup runs in every case.
+A rejected design is itself a design-level finding, with the reader's reason. In every case, name
+the chunks that were not opened, under "Not covered" when there is a report, and finish with Phase
+11 cleanup.
 
 ## When the head moves
 
