@@ -9,7 +9,8 @@ description: |
   URL, or nothing when the current branch has one. Also explains what a pull request does in plain
   language, with its key implementation decisions and a file-by-file breakdown with line references,
   so use it when asked what a PR does, to explain a PR, to walk through a PR file by file, or to show
-  what a PR changes in practice. Drafts comments but never posts unprompted.
+  what a PR changes in practice. Also use it to understand a large PR or get up to speed on one: large
+  changes get a guided walkthrough of the design. Drafts comments but never posts unprompted.
 compatibility: claude-code cursor codex gemini-cli opencode
 allowed-tools:
   - Bash(git:*)
@@ -21,6 +22,8 @@ allowed-tools:
   - mcp__t3-code__t3_worktree_status
   - mcp__t3-code__t3_worktree_handoff
   - mcp__t3-code__link_pull_request
+  - mcp__t3-code__html_preview
+  - mcp__t3-code__html_render
 ---
 
 # Review PR
@@ -71,6 +74,9 @@ shell metacharacters and ask again.
 `references/review-dimensions.md` and `references/project-checks.md`, alongside this skill, define
 the review passes and the check-running procedure. They are shared with `create-pr` and `tend-pr`
 so the three cannot drift apart. Read them at the phases that call for them.
+
+`references/guided-walkthrough.md` defines how this skill presents a large change. Only this skill
+uses it. Read it when Phase 3 chooses guided mode.
 
 ---
 
@@ -371,9 +377,31 @@ deletions, say why: unpushed commits, excluded uncommitted work, or a base branc
 Estimate the size. Past roughly 80k tokens, switch to the slicing strategy in
 `references/review-dimensions.md` and say how you split it.
 
+### Choose the review mode
+
+A large change needs its design understood before its details are worth reading. Choose one mode:
+
+- **Guided** when the functional lines changed are more than about 500, or more than about 250
+  across three or more subsystems.
+- **Report** otherwise.
+
+Count added plus deleted lines in the functional bucket only, without pure renames and moves: run
+the functional `--shortstat` with `-M`, and pass both the old and the new path of each renamed file.
+A subsystem is a part of the change with its own responsibility.
+
+Say which mode you chose and why in one line, such as "Guided walkthrough: 3,035 functional lines
+across five subsystems. Say 'report' for the full report instead." The user's choice wins at any
+size, including one made in the original request.
+
+In guided mode, read `references/guided-walkthrough.md` now. It sets the order from here: when
+Phases 5 to 8 run, and what the user sees at each stop.
+
 ---
 
 ## Phase 4: Explain the change
+
+In guided mode, stops 1 to 3 of `references/guided-walkthrough.md` replace this phase. They use this phase's
+"File-by-file breakdown" and "Tone" sections; the rest of the phase describes report mode.
 
 Before the slow phases, work out what the change actually does and say it in plain language. This
 is the part of the output that gets read first, and on unfamiliar code it is what makes the findings
@@ -463,6 +491,9 @@ Plainness comes from short sentences and real nouns, not from simplified concept
 
 Follow `references/project-checks.md`, running in the workspace.
 
+In guided mode, ask any question from this phase or Phase 6 before stop 1, and keep the results for
+stop 4.
+
 Unless a user explicitly specifies, if the remote PR's CI checks are green, rely on the CI findings
 and skip running the checks locally. The exception is a branch you rebased in Phase 2, because CI
 did not test that tree.
@@ -487,6 +518,8 @@ the user to find out. Ask first, or leave it as a stated uncertainty.
 Run the same thing against the base and against the head, and put the two results side by side. An
 observed difference shows the reader what the change does faster than any description. A
 demonstration that shows no difference, or the wrong one, is a finding.
+
+In guided mode, keep the result for stop 4.
 
 ### Does a demonstration apply
 
@@ -575,6 +608,9 @@ Print the before and after as soon as you have it, as with the Phase 4 explanati
 Follow `references/review-dimensions.md`: choose the applicable dimensions, dispatch them the way
 your harness allows, and verify every finding against the code before it goes further.
 
+In guided mode, keep the findings for stop 4. A finding that proves the map or a decision wrong goes
+to the reader at the next stop, as a correction.
+
 Give each pass the changed files, the diff, the repo context from Phase 2, paths relative to the
 workspace, and the pull request's stated intent from its description.
 
@@ -589,7 +625,8 @@ the pull request claims, for someone who was not there when you wrote it.
 
 ## Phase 8: Read it yourself
 
-Put the pass results aside and read the important changed files the way a reviewer would.
+Put the pass results aside and read the important changed files the way a reviewer would. In guided
+mode, finish this before stop 4.
 
 The passes work at the level of patterns. This phase is for what only appears when someone holds
 the whole change at once: components that each work but do not fit together, assumptions one side
@@ -675,7 +712,29 @@ or failed for environment reasons, uncommitted or unpushed work excluded in Phas
 candidate findings were discarded in verification.]
 ```
 
-On your own pull request, drop the diplomatic framing. "This will break for empty input" is more
+### In guided mode
+
+The reader has already seen the explanation, so replace "What this PR does" and "File by file" with
+one section:
+
+```
+### Decisions
+
+| ID | Decision | Reason | Your mark |
+|----|----------|--------|-----------|
+| D1 | <the choice> | stated / inferred | agree / question / dig in / not marked |
+
+[Parked questions still open, one line each. Offer the full file-by-file breakdown on request.]
+```
+
+Under "Findings", put a **Design** group before CRITICAL: each decision the reader questioned or
+rejected, and each finding about structure, ownership, or public surface, with its severity. The
+rest keep the shape above. List the chunks that were not opened under "Not covered". Open the
+report with the reader's main concern when they gave one, and say whether the findings support it.
+
+### On your own pull request
+
+Drop the diplomatic framing. "This will break for empty input" is more
 useful to you than "consider whether empty input is handled".
 
 ---
@@ -691,6 +750,9 @@ Draft each one as a reviewer would say it: anchored to a file and line, specific
 and phrased as a question where you are not certain. Skip anything not worth an author's time. A
 review of twenty comments gets skimmed; five good ones get acted on.
 
+After a guided walkthrough, draft a comment for each questioned decision first, as a question about
+the choice and its alternative.
+
 Show the drafts, let the user edit, cut, or reorder, then ask:
 
 - **Copy them out** — the default. Print them ready to paste into GitHub.
@@ -701,7 +763,8 @@ Show the drafts, let the user edit, cut, or reorder, then ask:
 
 ### Your own pull request
 
-Do not draft comments to post. Offer instead:
+Do not draft comments to post. After a guided walkthrough, list each questioned decision as an item to
+settle before the line-level fixes. Offer instead:
 
 - **Fix them now** — work through the findings in the current checkout. Sensible when they are
   small and the pull request has no reviews yet. Re-run the Phase 5 checks afterwards, and do not
