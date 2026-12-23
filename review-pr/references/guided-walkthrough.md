@@ -23,17 +23,25 @@ The "Tone" rules in `SKILL.md` Phase 4 apply to every stop.
 
 1. **Settle the slow phases.** Phases 5 and 6 can each need an answer from the user (run the checks
    locally, run a costly demonstration). Ask everything in one message now, with the mode
-   announcement. When nothing needs an answer, continue without a message.
+   announcement. Here "next" means skip what you asked about, and list it under "Not covered". When
+   nothing needs an answer, put the mode announcement at the top of stop 1.
 2. **Start the review passes.** Where the harness has background subagents, start the Phase 5 checks,
    the Phase 6 demonstration, and the Phase 7 passes now, so that they run while the reader reads.
-   Otherwise run them after the reader leaves stop 3, before stop 4.
+   Otherwise run them before stop 4 or before a full report, whichever comes first. When background
+   work finishes between stops, verify its findings, add them to the notes file, and keep waiting for
+   the reader. The next stop opens when they reply.
 3. **Read the change yourself,** far enough to draw the map and defend every decision. Read the
-   functional code in full. The description is a claim to check against it.
+   functional code in full. The description is a claim to check against it. Number the chunks now, in
+   dependency order, so that parked questions can name them.
 4. **Create the notes file,** `review-pr-<number>-notes.md`, in the session scratch directory (use
-   `mktemp -d` when the harness has none). Record the mode, the reviewed head SHA, the current stop,
-   each decision with the reader's mark, parked questions with their chunk, chunks opened, and
-   findings waiting for stop 4. Update it at every stop, and read it back when earlier turns are no
-   longer in view.
+   `mktemp -d` when the harness has none), and give its path in the stop 1 message. Update it at
+   every stop. When earlier turns are no longer in view, read it and this file again. Record:
+   - the pull request's URL, whose it is, its head SHA from Phase 1, and the SHA under review;
+   - the workspace path and who created it (you, T3, or already there), and any base worktree;
+   - the mode, the current stop, and the user's answers about checks and demonstrations;
+   - each decision with the reader's mark, and their concerns in their own words;
+   - parked questions with their chunk, and the chunks opened;
+   - check and demonstration results, and findings waiting for stop 4.
 
 ### Corrections
 
@@ -46,6 +54,8 @@ sentences.
 ## Stop 1: Map
 
 ```
+<Only when there was no earlier message: the mode announcement, in one line.>
+
 **Stop 1 of 4: Map** · PR #<number>, <title>, by <author>
 
 <The problem, in two or three sentences: what a user or caller hit before this change.>
@@ -57,13 +67,15 @@ sentences.
 
 <Only when something affects whether to review now (draft, conflicts, failing CI): one line.>
 
+Notes: <path of the notes file>
+
 Before we go on: where do you expect the hard part to be? (or "next")
 ```
 
 A subsystem is a part with its own responsibility. It can be several files, or one section of a
 large file. Name it by what it does, and keep file paths and line numbers for later stops. Name any
 subsystem that existing users reach even when they never use the new feature, because a mistake there
-costs the most.
+costs the most. A mechanical change can have one or two subsystems.
 
 When the reader answers the question, open stop 2 with one or two sentences that compare their
 expectation with what the code shows.
@@ -83,7 +95,7 @@ expectation with what the code shows.
 
 **D2. ...**
 
-Reply with agree, question, or dig in for any of these, or "next".
+Reply with agree, question, reject, or dig in for any of these, or "next".
 ```
 
 Use this form of the **Reason** line when no source gives one:
@@ -105,11 +117,15 @@ write "inferred". On an agent-written change, an inferred reason often means tha
 choice, so those are the decisions to question first. When a stated reason disagrees with the code,
 keep "stated in" and add `Contradicted by the code: <how>` to that line.
 
-**Marks.** Record agree, question, or dig in. A decision without a reply is recorded as "not
+**Marks.** Record agree, question, reject, or dig in. A decision without a reply is recorded as "not
 marked", which is different from agreement.
 
 - **question:** discuss it at the design level now, and keep it for stop 4.
-- **dig in:** open the chunk that contains it next.
+- **reject:** keep it for stop 4 as a design-level finding, with the reader's reason.
+- **dig in:** open the chunk that contains it now, and end that message with the chunk menu.
+
+After you discuss a questioned decision, end with `"next" for the chunks.` When the marks leave
+nothing to discuss, go straight to stop 3.
 
 ---
 
@@ -119,7 +135,7 @@ First the menu. List the subsystems from the map in dependency order, so that ea
 those above it:
 
 ```
-**Stop 3 of 4: Chunks**
+**Stop 3 of 4: Chunks** · <n> parked
 
 **C1. <Subsystem>** (read): <why, in one line> · 2 parked
 **C2. <Subsystem>** (skim): <why, in one line>
@@ -140,14 +156,15 @@ Then open one chunk per turn, only those the reader picks:
    line for each change that the path did not already show.
 5. **Its parked questions,** answered in full and quoted by ID.
 
-A chunk can take two screens (roughly 600 words). End with the chunks that remain: `Next: C3, or "next" for the findings.`
+A chunk can take two screens (roughly 600 words). End with the chunks that remain:
+`Next: C3, or "next" for the findings.`
 
 ---
 
 ## Stop 4: Findings
 
-Finish Phase 8 first, and compare the pull request's current head SHA with the one in the notes file
-(see "When the head moves").
+Finish Phases 5 to 8 first, including any pass that is still running. Then check whether the head
+moved (see "When the head moves").
 
 Ask for the reader's view in a message of its own, so that the findings do not set it for them:
 
@@ -173,14 +190,15 @@ answer in one line and park the rest:
 ```
 
 End that message with `"next" for <the next stop>.` and leave out the stop's own question, which the
-reader has already seen. Show the parked count in each later stop's heading.
+reader has already seen. The headings of stops 2 and 3 show the parked count.
 
 Answer in full straight away in two cases:
 
 - The answer could change how the reader judges a decision. Say which decision.
 - The reader asks for the same detail a second time.
 
-At the end of stop 3, answer any question whose chunk was never opened in one line each.
+When a question's chunk was never opened, answer it in one line under "Decisions" in the stop 4
+report.
 
 ---
 
@@ -217,17 +235,23 @@ The reader can leave from any stop:
 
 | They say | Do this |
 | --- | --- |
-| "report" | Print the full Phase 9 report in its normal form, with everything known so far. |
+| "report" | Finish Phases 5 to 8 and check whether the head moved. Then print the full Phase 9 report in its normal form, with the "Decisions" table when the reader has marked any. |
 | "findings", or that the design is wrong | Go to stop 4. |
-| "done" | Say that the review is incomplete and what did not run, then give the findings confirmed so far in one line each. Go to Phase 11. |
+| "done" | Stop any background work that you started. Say that the review is incomplete and what did not run, then give the findings confirmed so far in one line each. Go to Phase 11. |
 
 A rejected design is itself a design-level finding, with the reader's reason. In every case, name
-the chunks that were not opened, under "Not covered" when there is a report, and finish with Phase
-11 cleanup.
+the chunks that were not opened, under "Not covered" when there is a report. After a report or the
+findings, continue with Phase 10 and then Phase 11.
 
 ## When the head moves
 
-A walkthrough can last long enough for the author to push. If the head SHA differs from the one in
-the notes file, list the new commits in one line each and say which decisions or chunks they touch.
-Ask whether to include them or to finish on the reviewed commit. Say in the report which commit the
-findings describe.
+A walkthrough can last long enough for the author to push. Compare the pull request's current
+`headRefOid` with its head SHA from Phase 1 in the notes file. The SHA under review can differ from
+both, because of unpushed commits or a Phase 2 rebase, and that difference is expected.
+
+When the head moved, fetch `pull/<number>/head`, list the new commits in one line each, and say which
+decisions or chunks they touch. Ask whether to include them or to finish on the reviewed commit.
+
+To include them, update a worktree that you created to the new head. In an existing checkout, offer
+`git pull --ff-only`. Then record the new SHAs, correct any decision they affect, and rerun the checks
+and passes on the files that changed. Say in the report which commit the findings describe.

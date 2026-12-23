@@ -222,8 +222,8 @@ Call `t3_worktree_handoff` with:
 - `startFromOrigin`: `false`, because the base is a commit SHA, not a remote branch
 - `continuationPrompt`: everything the next turn needs, since the move ends this session. Include
   the skill name, the pull request URL, number, `owner/repo`, base and head branch names,
-  `headRefOid`, `isCrossRepository`, the review mode (yours or someone else's), anything the user
-  decided in Phase 1, and the instruction to resume at "After the T3 handoff" in Phase 2.
+  `headRefOid`, `isCrossRepository`, whose pull request it is, any request for a guided walkthrough or
+  a full report, anything else the user decided so far, and the instruction to resume at "After the T3 handoff" in Phase 2.
 
 The handoff must be the last tool call of the turn. Before calling it, tell the user that the
 thread is moving to the worktree and the review continues there.
@@ -377,7 +377,7 @@ deletions, say why: unpushed commits, excluded uncommitted work, or a base branc
 Estimate the size. Past roughly 80k tokens, switch to the slicing strategy in
 `references/review-dimensions.md` and say how you split it.
 
-### Choose the review mode
+### Choose guided or report mode
 
 A large change needs its design understood before its details are worth reading. Choose one mode:
 
@@ -599,7 +599,7 @@ goes through Phase 9 with the others. When the demonstration fails for a reason 
 change (a missing system library, a broken environment), report it under "Not covered" and do not
 record a finding.
 
-Print the before and after as soon as you have it, as with the Phase 4 explanation.
+In report mode, print the before and after as soon as you have it, as with the Phase 4 explanation.
 
 ---
 
@@ -722,7 +722,7 @@ one section:
 
 | ID | Decision | Reason | Your mark |
 |----|----------|--------|-----------|
-| D1 | <the choice> | stated / inferred | agree / question / dig in / not marked |
+| D1 | <the choice> | stated / stated, contradicted by the code / inferred | agree / question / reject / not marked |
 
 [Parked questions still open, one line each. Offer the full file-by-file breakdown on request.]
 ```
@@ -750,8 +750,8 @@ Draft each one as a reviewer would say it: anchored to a file and line, specific
 and phrased as a question where you are not certain. Skip anything not worth an author's time. A
 review of twenty comments gets skimmed; five good ones get acted on.
 
-After a guided walkthrough, draft a comment for each questioned decision first, as a question about
-the choice and its alternative.
+After a guided walkthrough, draft a comment for each questioned or rejected decision first, as a
+question about the choice and its alternative.
 
 Show the drafts, let the user edit, cut, or reorder, then ask:
 
@@ -763,8 +763,8 @@ Show the drafts, let the user edit, cut, or reorder, then ask:
 
 ### Your own pull request
 
-Do not draft comments to post. After a guided walkthrough, list each questioned decision as an item to
-settle before the line-level fixes. Offer instead:
+Do not draft comments to post. After a guided walkthrough, list each questioned or rejected
+decision as an item to settle before the line-level fixes. Offer instead:
 
 - **Fix them now** — work through the findings in the current checkout. Sensible when they are
   small and the pull request has no reviews yet. Re-run the Phase 5 checks afterwards, and do not
