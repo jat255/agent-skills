@@ -396,7 +396,9 @@ class Review:
     """One map, which of its sections are ticked, and GitHub's view of its files."""
 
     def __init__(self, map_path: Path, repo: str) -> None:
-        self.map_path, self.repo = map_path, repo
+        self.map_path = map_path
+        # Git reads a diff's paths from the folder it runs in, and lists them from the top one.
+        self.repo = git(repo, "rev-parse", "--show-toplevel").strip()
         self.state_path = map_path.with_suffix(".viewed.json")
         self.lock = threading.Lock()
         self.stamp = 0
@@ -456,6 +458,7 @@ class Review:
                 "title": self.spec["title"],
                 "number": self.github.number,
                 "url": self.github.url,
+                "root": self.repo,
                 "files": {
                     path: {
                         "added": sum(row[0] == "+" for row in rows),

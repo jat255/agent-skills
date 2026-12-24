@@ -291,11 +291,16 @@ reader may be on the page for a long time:
 
 <Each parked question, quoted by ID, with its answer in one to three sentences and the box that shows it.>
 
-Ticking a file's last section marks the file as viewed on GitHub. Ask me about any box by its ID, or say "findings" when you are done.
+Ticking a file's last section marks the file as viewed on GitHub. To ask about code, select it in the diff, copy the reference, and paste it here. You can also ask me about any box by its ID, or say "findings" when you are done.
 ```
 
 When the reader asks about a box, answer in about 150 words or fewer, and give its line references. Do not
 retell the whole chunk. Add a diagram only when the question is about how parts interact.
+
+The reader can select lines in the diff, add a note, and paste the result here: a path with line
+numbers, the box and section, the code, and the note. Answer the note. When there is none and the message asks
+nothing else, explain what those lines do and why they are there. The line numbers are those of the map's
+`head`, and `old:` marks removed lines, numbered as before the change. Trust the quoted code when the file on disk differs.
 
 To correct the map, edit the file, run `check`, and ask the reader to reload the page. Ticks stay on
 sections whose lines did not change. If the page has stopped, run `serve` again; its

@@ -265,6 +265,14 @@ def test_a_tick_does_not_survive_a_change_to_its_lines(world):
     assert review.page()["ticked"] == [keys(review, "a.py")[1]]
 
 
+def test_a_folder_inside_the_checkout_gives_the_same_map(world):
+    world.review()
+    (world.repo / "sub").mkdir()
+    review = rm.Review(world.map_path, str(world.repo / "sub"))
+    assert os.path.samefile(review.page()["root"], world.repo)
+    assert review.files["b.md"]
+
+
 def test_the_map_still_opens_when_github_is_down(world):
     world.github(down=True)
     page = world.review().page()

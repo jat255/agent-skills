@@ -159,7 +159,7 @@ h2 .file { display: inline-block; }
 #others { font-size: 12px; }
 #others .button { font: 12px/16px ui-monospace, monospace; padding: 2px 8px; }
 #others .seen { color: var(--quiet); background: var(--hover); }
-#rows { overflow: auto; flex: 1; }
+#rows { overflow: auto; flex: 1; position: relative; }
 table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 td { padding: 0 8px; vertical-align: top; font: 12px/1.6 ui-monospace, monospace; }
 td.n { width: 48px; text-align: right; color: var(--quiet); user-select: none; padding: 0 6px; }
@@ -172,6 +172,20 @@ tr.add .changed { background: var(--added-words); }
 tr.del .changed { background: var(--removed-words); }
 .changed.comment { color: var(--text); }
 tr.in td:first-child { box-shadow: inset 3px 0 var(--accent); }
+.marker { user-select: none; }
+td.n { cursor: pointer; }
+td.n:hover { color: var(--text); text-decoration: underline; }
+tr.picked td.n { background: var(--accent); color: var(--on-accent); }
+#cite {
+  position: absolute; left: 104px; z-index: 1; width: min(380px, calc(100% - 116px)); padding: 10px;
+  display: grid; gap: 8px; justify-items: end;
+  background: var(--bg); border: 1px solid var(--wire); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+}
+#note {
+  width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; resize: vertical;
+  background: var(--bg); color: var(--text); font: inherit;
+}
+#note::placeholder { color: var(--quiet); opacity: 1; }
 .comment { color: var(--comment); }
 .keyword { color: var(--keyword); }
 .string { color: var(--string); }
@@ -219,12 +233,17 @@ tr.gap button:hover { background: var(--tint); color: var(--text); }
     <div id="rows"></div>
   </section>
 </main>
+<div id="cite" role="group" aria-label="Reference to the selected lines" hidden>
+  <textarea id="note" rows="2" placeholder="Add a note" aria-label="Note"></textarea>
+  <button id="copy" class="button main" title="Copy reference (c)" aria-live="polite">Copy reference</button>
+</div>
 <script>
 "use strict";
 const CONTEXT = 3; // Unchanged lines shown around a change.
 const REVEAL = 20; // Lines added to each end of a gap by one click.
 const COMPARE_LIMIT = 4_000_000; // Word pairs compared in two lines before giving up.
 const PAIR_LIMIT = 40_000; // Line pairs compared in one change before giving up.
+const QUOTE_LINES = 20; // Lines of code copied with a reference.
 const token = location.hash.slice(1);
 const $ = (id) => document.getElementById(id);
 let data, order, ticked = new Set(), busy = false;
@@ -234,6 +253,7 @@ const changedWords = new Map(); // By path: a row's index to its changed [start,
 let current = null; // The section whose diff is open.
 let wholeFile = false;
 let revealed = new Set();
+let picked = null; // The rows chosen for a reference: { anchor, low, high }.
 let words = []; // What the search box asks for. Empty when it is not in use.
 
 function el(tag, props = {}, ...children) {
@@ -673,15 +693,130 @@ function drawRows() {
     if (kind === "+") names.push("add");
     if (kind === "-") names.push("del");
     if (ref.label && i >= ref.low && i <= ref.high) names.push("in");
-    body.append(el("tr", { className: names.join(" ") },
+    body.append(el("tr", { className: names.join(" "), "data-row": i },
       el("td", { className: "n" }, String(oldLine ?? "")),
       el("td", { className: "n" }, String(newLine ?? "")),
-      el("td", { className: "text" }, `${kind} `,
+      el("td", { className: "text" }, el("span", { className: "marker" }, `${kind} `),
         ...lineNodes(parts, changed.get(i)))));
   }
   // The first row sets the widths, and it can be a gap that spans every column.
   const columns = el("colgroup", {}, el("col", { width: "48" }), el("col", { width: "48" }), el("col"));
-  $("rows").replaceChildren(el("table", {}, columns, body));
+  $("rows").replaceChildren(el("table", {}, columns, body), cite);
+  showPicked();
+}
+
+const cite = $("cite");
+const rowNumber = (tr) => Number(tr.dataset.row);
+
+function pick(anchor, end) {
+  picked = { anchor, low: Math.min(anchor, end), high: Math.max(anchor, end) };
+  $("copy").textContent = "Copy reference";
+  showPicked();
+}
+
+function dropPicked() {
+  picked = null;
+  $("note").value = "";
+  showPicked();
+}
+
+// Marks the picked rows, with the reference panel under the last one.
+function showPicked() {
+  const rows = [...document.querySelectorAll("#rows tr[data-row]")];
+  const chosen = rows.filter((tr) => picked && rowNumber(tr) >= picked.low && rowNumber(tr) <= picked.high);
+  for (const tr of rows) tr.classList.toggle("picked", chosen.includes(tr));
+  cite.hidden = !chosen.length;
+  if (!chosen.length) {
+    picked = null;
+    return;
+  }
+  const last = chosen.at(-1);
+  const { scrollTop, clientHeight } = $("rows");
+  const lowest = scrollTop + clientHeight - cite.offsetHeight - 8;
+  cite.style.top = `${Math.max(scrollTop + 8, Math.min(last.offsetTop + last.offsetHeight + 4, lowest))}px`;
+}
+
+// The first and last rows with selected text, or null.
+function selectedRows() {
+  const selection = getSelection();
+  if (selection.isCollapsed || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  const found = [...document.querySelectorAll("#rows tr[data-row]")].filter((tr) => {
+    const cell = tr.lastChild;
+    if (!range.intersectsNode(cell)) return false;
+    const part = document.createRange();
+    part.selectNodeContents(cell);
+    part.setStart(cell, 1); // After the + or - marker.
+    if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(range.startContainer, range.startOffset);
+    if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(range.endContainer, range.endOffset);
+    return part.toString() !== "";
+  });
+  return found.length ? [rowNumber(found[0]), rowNumber(found.at(-1))] : null;
+}
+
+function readSelection() {
+  const chosen = selectedRows();
+  if (chosen) pick(...chosen);
+  else if (picked && !$("note").value.trim()) dropPicked();
+}
+
+const span = (lines) => (lines[0] === lines.at(-1) ? `${lines[0]}` : `${lines[0]}-${lines.at(-1)}`);
+
+// The picked lines as Markdown for the agent: where they are, their code, and the note.
+function reference() {
+  const { path } = data.refs[current];
+  const rows = fileRows.get(path).slice(picked.low, picked.high + 1);
+  const newLines = rows.map((row) => row[2]).filter(Boolean);
+  const oldLines = rows.map((row) => row[1]).filter(Boolean);
+  const at = newLines.length ? span(newLines) : `old:${span(oldLines)}`;
+  const overlaps = (key) => data.refs[key].low <= picked.high && data.refs[key].high >= picked.low;
+  const key = [current, ...sectionsOf(path)].find(overlaps);
+  const place = [`PR ${data.number}`];
+  if (key) {
+    const box = boxOf.get(key);
+    const name = data.refs[key].name || data.refs[key].about;
+    place.push((box.id === "Other" ? box.title : box.id) + (name ? ` "${name}"` : ""));
+  }
+  // Removed lines need their markers to be told apart from the rest.
+  const isDiff = rows.some((row) => row[0] === "-");
+  const code = rows.slice(0, QUOTE_LINES)
+    .map(([kind, , , parts]) => (isDiff ? kind : "") + parts.map(([, text]) => text).join("")).join("\n");
+  const longest = Math.max(2, ...(code.match(/`+/g) ?? []).map((ticks) => ticks.length));
+  const fence = "`".repeat(longest + 1);
+  const language = isDiff ? "diff" : fileName(path).match(/\.(\w+)$/)?.[1] ?? "";
+  const file = data.root ? `${data.root}/${path}` : path;
+  const lines = [`${file}:${at} (${place.join(", ")})`, fence + language, code, fence];
+  const left = rows.length - QUOTE_LINES;
+  if (left > 0) lines.push(`(${left} more line${left > 1 ? "s" : ""} not shown)`);
+  const note = $("note").value.trim();
+  if (note) lines.push("", note);
+  return `${lines.join("\n")}\n`;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Some embedded browsers allow only this older way.
+    const area = el("textarea", { value: text });
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    if (!copied) throw new Error("The browser did not allow copying. Select the code and copy it instead.");
+  }
+}
+
+async function copyReference() {
+  const copied = picked;
+  try {
+    await copyText(reference());
+  } catch (error) {
+    $("problem").textContent = error.message;
+    return;
+  }
+  $("copy").textContent = "Copied";
+  setTimeout(() => { if (picked === copied) dropPicked(); }, 900);
 }
 
 const scrollToSection = () => {
@@ -697,6 +832,7 @@ async function showDiff(key) {
     $("problem").textContent = error.message;
     return;
   }
+  dropPicked();
   current = key;
   wholeFile = false;
   revealed = new Set();
@@ -717,6 +853,7 @@ async function showDiff(key) {
 
 function closeDiff() {
   const key = current;
+  dropPicked();
   current = null;
   $("diff").hidden = true;
   document.querySelector("main").classList.remove("split");
@@ -749,7 +886,33 @@ $("query").addEventListener("keydown", (event) => {
   search();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && current) closeDiff();
+  if (event.key === "Escape" && picked) dropPicked();
+  else if (event.key === "Escape" && current) closeDiff();
+  const typing = event.target.closest?.("input:not([type=checkbox]), textarea");
+  if (event.key === "c" && picked && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) copyReference();
+});
+$("rows").addEventListener("mousedown", (event) => {
+  const number = event.target.closest("td.n");
+  if (!number || event.button) return;
+  event.preventDefault(); // Shift would select the text between the clicks.
+  getSelection().removeAllRanges();
+  const row = rowNumber(number.parentNode);
+  pick(event.shiftKey && picked ? picked.anchor : row, row);
+});
+let selecting = false;
+document.addEventListener("mousedown", (event) => {
+  selecting = Boolean(event.target.closest("#rows td.text"));
+});
+document.addEventListener("mouseup", () => {
+  // The browser updates the selection after this event.
+  if (selecting) setTimeout(readSelection);
+  selecting = false;
+});
+$("copy").addEventListener("click", copyReference);
+$("note").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  copyReference();
 });
 
 (async () => {
