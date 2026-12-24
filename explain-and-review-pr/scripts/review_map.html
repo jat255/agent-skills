@@ -21,6 +21,8 @@
   --removed: light-dark(#ffebe9, #43201f);
   --added-number: light-dark(#b9f0c5, #1f4a2b);
   --removed-number: light-dark(#ffd3cf, #5c2a28);
+  --added-words: light-dark(#a0eab2, #1e4e2b);
+  --removed-words: light-dark(#ffc8c3, #6e2e2c);
   --problem: light-dark(#a40e26, #ff9a93);
   --problem-tint: light-dark(#fff0ee, #371c1c);
   --found: light-dark(#fff0a8, #5c4a12);
@@ -166,6 +168,9 @@ tr.add { background: var(--added); }
 tr.del { background: var(--removed); }
 tr.add td.n { background: var(--added-number); color: var(--text); }
 tr.del td.n { background: var(--removed-number); color: var(--text); }
+tr.add .changed { background: var(--added-words); }
+tr.del .changed { background: var(--removed-words); }
+.changed.comment { color: var(--text); }
 tr.in td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .comment { color: var(--comment); }
 .keyword { color: var(--keyword); }
@@ -218,11 +223,14 @@ tr.gap button:hover { background: var(--tint); color: var(--text); }
 "use strict";
 const CONTEXT = 3; // Unchanged lines shown around a change.
 const REVEAL = 20; // Lines added to each end of a gap by one click.
+const COMPARE_LIMIT = 4_000_000; // Word pairs compared in two lines before giving up.
+const PAIR_LIMIT = 40_000; // Line pairs compared in one change before giving up.
 const token = location.hash.slice(1);
 const $ = (id) => document.getElementById(id);
 let data, order, ticked = new Set(), busy = false;
 const open = new Set();
 const fileRows = new Map();
+const changedWords = new Map(); // By path: a row's index to its changed [start, end) spans.
 let current = null; // The section whose diff is open.
 let wholeFile = false;
 let revealed = new Set();
@@ -506,9 +514,129 @@ function shownRows(rows, ref) {
   return shown;
 }
 
+// The in-order pairs [i, j] with the highest total of score(i, j).
+function align(n, m, score) {
+  const width = m + 1;
+  const best = new Float64Array((n + 1) * width);
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      const value = score(i, j);
+      best[i * width + j] = Math.max(
+        best[(i + 1) * width + j], best[i * width + j + 1], value && value + best[(i + 1) * width + j + 1]);
+    }
+  }
+  const pairs = [];
+  for (let i = 0, j = 0; i < n && j < m;) {
+    const value = score(i, j);
+    if (value && best[i * width + j] === value + best[(i + 1) * width + j + 1]) pairs.push([i++, j++]);
+    else if (best[i * width + j] === best[(i + 1) * width + j]) i++;
+    else j++;
+  }
+  return pairs;
+}
+
+const split = (text) => text.match(/[\p{L}\p{N}_]+|\s|[^\p{L}\p{N}_\s]/gu) ?? [];
+// Words decide what lines up. Punctuation and spaces only follow them.
+const weight = (word) => (/^\s/.test(word) ? 0.01 : /^[\p{L}\p{N}_]/u.test(word) ? 1 : 0.2);
+const total = (words) => words.reduce((sum, word) => sum + weight(word), 0);
+
+// How much two lines have in common in any order, from 0 to 1.
+function likeness(a, b) {
+  const left = new Map();
+  for (const word of a) left.set(word, (left.get(word) ?? 0) + 1);
+  let shared = 0;
+  for (const word of b) {
+    if (!left.get(word)) continue;
+    left.set(word, left.get(word) - 1);
+    shared += weight(word);
+  }
+  return (2 * shared) / (total(a) + total(b) || 1);
+}
+
+// The [start, end) spans of a line's text outside the words in `kept`.
+function spansOutside(words, kept) {
+  const spans = [];
+  let at = 0;
+  let blank = true; // Only spaces since the last span.
+  words.forEach((word, i) => {
+    const end = at + word.length;
+    if (!kept.has(i)) {
+      if (spans.length && blank) spans.at(-1)[1] = end;
+      else spans.push([at, end]);
+      blank = true;
+    } else if (word.trim()) blank = false;
+    at = end;
+  });
+  return spans;
+}
+
+function compareLines(a, b) {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let tail = 0;
+  while (tail < a.length - start && tail < b.length - start && a.at(-1 - tail) === b.at(-1 - tail)) tail++;
+  const n = a.length - start - tail;
+  const m = b.length - start - tail;
+  if (n * m > COMPARE_LIMIT) return null;
+  const pairs = align(n, m, (i, j) => (a[start + i] === b[start + j] ? weight(a[start + i]) : 0));
+  return [[a, 0], [b, 1]].map(([words, side]) => {
+    const kept = new Set(pairs.map((pair) => start + pair[side]));
+    words.forEach((_, i) => { if (i < start || i >= words.length - tail) kept.add(i); });
+    return spansOutside(words, kept);
+  });
+}
+
+// For each removed line that an added line rewrites, the words that differ in both.
+function findChangedWords(rows) {
+  const found = new Map();
+  const words = (i) => split(rows[i][3].map(([, text]) => text).join(""));
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i][0] !== "-") continue;
+    const first = i;
+    while (rows[i]?.[0] === "-") i++;
+    const middle = i;
+    while (rows[i]?.[0] === "+") i++;
+    const n = middle - first;
+    const m = i - middle;
+    i--;
+    if (!m || n * m > PAIR_LIMIT) continue;
+    const removed = Array.from({ length: n }, (_, k) => words(first + k));
+    const added = Array.from({ length: m }, (_, k) => words(middle + k));
+    const scores = removed.map((a) => added.map((b) => likeness(a, b)));
+    // Lines with less in common are separate changes.
+    for (const [x, y] of align(n, m, (x, y) => (scores[x][y] >= 0.5 ? scores[x][y] : 0))) {
+      const spans = compareLines(removed[x], added[y]);
+      if (!spans) continue;
+      found.set(first + x, spans[0]);
+      found.set(middle + y, spans[1]);
+    }
+  }
+  return found;
+}
+
+// A line's colored parts as nodes, with its changed spans shaded.
+function lineNodes(parts, spans = []) {
+  const nodes = [];
+  let at = 0;
+  for (const [name, text] of parts) {
+    const end = at + text.length;
+    const cuts = [at, ...spans.flat().filter((cut) => cut > at && cut < end), end];
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const piece = text.slice(cuts[i] - at, cuts[i + 1] - at);
+      const changed = spans.some(([from, to]) => from <= cuts[i] && cuts[i] < to);
+      const className = [name, changed && "changed"].filter(Boolean).join(" ");
+      nodes.push(className ? el("span", { className }, piece) : piece);
+    }
+    at = end;
+  }
+  return nodes;
+}
+
 function drawRows() {
   const ref = data.refs[current];
   const rows = fileRows.get(ref.path);
+  if (!changedWords.has(ref.path)) changedWords.set(ref.path, findChangedWords(rows));
+  const changed = changedWords.get(ref.path);
   if (!rows.length) {
     $("rows").replaceChildren(el("p", { className: "empty quiet" },
       "No text changes to show. The file is empty, renamed, binary, or has a new mode."));
@@ -520,11 +648,11 @@ function drawRows() {
     if (!shown.has(i)) {
       let end = i;
       while (end + 1 < rows.length && !shown.has(end + 1)) end++;
-      const changed = rows.slice(i, end + 1).some((row) => row[0] !== " ");
+      const hidesChange = rows.slice(i, end + 1).some((row) => row[0] !== " ");
       const count = end - i + 1;
       const button = el("button", {},
-        `Show ${count > 2 * REVEAL ? "more of " : ""}${count} ${changed ? "" : "unchanged "}line${count > 1 ? "s" : ""}`
-        + (changed ? ", including other changes" : ""));
+        `Show ${count > 2 * REVEAL ? "more of " : ""}${count} ${hidesChange ? "" : "unchanged "}line${count > 1 ? "s" : ""}`
+        + (hidesChange ? ", including other changes" : ""));
       const first = i;
       button.addEventListener("click", () => {
         for (let j = first; j <= end; j++) {
@@ -549,7 +677,7 @@ function drawRows() {
       el("td", { className: "n" }, String(oldLine ?? "")),
       el("td", { className: "n" }, String(newLine ?? "")),
       el("td", { className: "text" }, `${kind} `,
-        ...parts.map(([name, text]) => (name ? el("span", { className: name }, text) : text)))));
+        ...lineNodes(parts, changed.get(i)))));
   }
   // The first row sets the widths, and it can be a gap that spans every column.
   const columns = el("colgroup", {}, el("col", { width: "48" }), el("col", { width: "48" }), el("col"));
