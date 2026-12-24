@@ -103,11 +103,13 @@ main.split #diff { border-top: 1px solid var(--line); }
 .box {
   width: 264px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
 }
+.box { cursor: pointer; }
 .box:hover { border-color: var(--wire); }
+.box:hover .top .name { text-decoration: underline; }
+.sections { cursor: auto; }
 .box.open { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .top { display: flex; gap: 8px; }
 .top button { flex: 1; min-width: 0; }
-.top button:hover .name { text-decoration: underline; }
 .name { font-weight: 600; }
 .done:not(.open) { background: none; }
 .done .name { font-weight: 400; color: var(--quiet); }
@@ -302,7 +304,14 @@ function drawBox(box, siblings) {
     el("span", { className: "quiet" }, box.id === "Other" ? "" : `${box.id} `),
     el("span", { className: "name" }, box.title));
   button.dataset.focus = `box ${box.id}`;
-  button.addEventListener("click", () => toggle(box, siblings));
+  // The title button's own clicks arrive here too.
+  card.addEventListener("click", (event) => {
+    if (event.target.closest("input, .sections")) return;
+    // Dragging over the text selects it.
+    const selection = getSelection();
+    if (!event.target.closest("button") && card.contains(selection.anchorNode) && selection.toString().trim()) return;
+    toggle(box, siblings);
+  });
   card.append(el("div", { className: "top" },
     tickbox(keys, `Viewed: ${box.title}`), button,
     box.skim ? el("span", { className: "skim quiet" }, "Skim") : null,
