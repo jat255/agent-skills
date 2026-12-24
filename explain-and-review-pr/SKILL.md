@@ -52,8 +52,8 @@ reader, and it wins where the two differ.
 ## The stops
 
 There are four stops: Map, Decisions, Chunks, Findings. **Each stop is one message that ends your
-turn.** Stops 1 and 2 each fit on about one screen (roughly 350 words plus a diagram). When one runs
-longer, cut detail; the chunks at stop 3 have room for it.
+turn.** Stop 1 fits on about one screen (roughly 350 words plus a diagram), and stop 2 takes at most
+500 words. When one runs longer, cut detail; the chunks at stop 3 have room for it.
 
 Every question to the reader is optional. "next" always moves to the next stop, and an unanswered
 question is never repeated.
@@ -141,13 +141,25 @@ costs the most. A mechanical change can have one or two subsystems.
 ```
 **Stop 2 of 4: Decisions** · <n> parked
 
+<The whole design in one or two sentences: what owns what, and how the parts talk to each other.>
+
+### Foundation
+
 **D1. <The choice, as a statement>**
 - **Instead of:** <the main alternative>
 - **Costs:** <what this choice makes harder, slower, or riskier>
 - **Reason:** stated in <description | commit | comment | linked issue> — <the reason>
 - **Evidence:** <one path:line>
 
-**D2. ...**
+### Structure
+
+**D2. <The choice, as a statement>**
+- **Builds on:** <D1, or each one it needs> — <why this question only comes up because of them>
+- <Instead of, Costs, Reason, and Evidence, as in D1>
+
+### Details
+
+**D3. ...**
 
 Reply with agree, question, reject, or dig in for any of these, or "next".
 ```
@@ -159,12 +171,27 @@ Use this form of the **Reason** line when no source gives one:
 ```
 
 **Which decisions.** Choose the ones that shape the change: where a boundary sits, what owns the
-state, what runs in which process, what becomes public, what existing code now depends on. Order them
-by how costly they are to reverse after merge. A choice that could be changed later inside one
-function belongs in its chunk.
+state, what runs in which process, what becomes public, what existing code now depends on. A choice
+that could be changed later inside one function belongs in its chunk.
+
+**Order.** The decisions form a pyramid that the reader goes down from the top. Each one makes sense
+from the decisions above it alone, and the numbers follow this order:
+
+1. **Foundation:** the one or two choices that the rest of the change stands on, such as what owns the
+   state or where the boundary between parts sits. To find them, ask what would have to be redesigned
+   if the choice went the other way. Include them even when nobody would dispute them. When a
+   foundation was set before this pull request, say so in its **Reason** line.
+2. **Structure:** how the parts work within that foundation, such as how they communicate, what is
+   shared, and what each one is responsible for.
+3. **Details:** how the structure handles particular cases, such as failures, concurrency, and limits.
+
+Inside a level, put the choice that is most costly to reverse first. Leave out a level that has no
+decisions. A decision that builds on nothing above it is a foundation, or the one it builds on is
+missing from the list.
 
 **How many.** Usually three to seven. A large mechanical change can have one or two: show those, and
-say that the rest applies them. Do not raise implementation details to decisions to reach three.
+say that the rest applies them. Do not raise implementation details to decisions to reach three. When the
+message is over 500 words, move the last decision under Details to its chunk, and keep the foundation.
 
 **Reasons.** Look in the description, commit messages, code comments, and linked issues before you
 write "inferred". On an agent-written change, an inferred reason often means that nobody weighed the

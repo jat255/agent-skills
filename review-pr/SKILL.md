@@ -110,7 +110,7 @@ thread through a worktree handoff. If the call fails, say so and continue with t
 
 ### Is it ready to review
 
-Check, and warn without blocking:
+Check, and report in one line each:
 
 - **Draft status** from `isDraft`. Someone else's draft may still deserve early architectural
   feedback; your own draft is exactly when this skill is most useful.
@@ -120,7 +120,8 @@ Check, and warn without blocking:
   `gh pr view <number> --json reviews` against the head commit date. If there are commits since the
   last review, say what changed; if nobody has reviewed it, say that.
 
-Report and ask whether to continue. This is advice, not a gate.
+Ask whether to continue only when CI is failing or pending, or when the pull request is someone else's
+draft. Otherwise go straight on to Phase 2.
 
 ---
 
@@ -466,17 +467,12 @@ Plainness comes from short sentences and real nouns, not from simplified concept
 
 Follow `references/project-checks.md`, running in the workspace.
 
-Unless a user explicitly specifies, if the remote PR's CI checks are green, rely on the CI findings
-and skip running the checks locally. The exception is a branch you rebased in Phase 2, because CI
-did not test that tree.
+When CI is green on the tree under review, use its result and skip the local run, unless the user asks
+for one. Name the CI jobs that passed in the report, so the reader knows what was tested.
 
-If you do want to run the checks locally, ask before running, and offer the scoped alternative:
-the tests covering the changed paths, or the fast subset. On someone else's change the suite
-may be long and the user may only want a reading. On your own you have probably run it already,
-so ask rather than repeating it.
-
-This is worth the time here more than anywhere else in the workflow. CI on these repositories may
-be thin or absent, so a green pull request page is not evidence that the change works.
+Run the checks locally when CI did not test this tree: the repository has no CI for the changed code,
+you rebased the branch in Phase 2, or the review covers unpushed commits. Ask before running, and
+offer the scoped alternative: the tests covering the changed paths, or the fast subset.
 
 Distinguish failures the change caused from failures already on the base branch. Check out the base
 branch and re-run if that is quick; otherwise read the failure, say which you believe it is, and
@@ -607,8 +603,8 @@ ones no automated pass produces.
 
 ## Phase 9: Present findings
 
-Merge duplicates across passes into one finding naming each source, resolve severity conflicts in
-favour of the highest, and group by file with severity ordering inside each file.
+Merge duplicates across passes into one finding naming each source, and resolve severity conflicts in
+favour of the highest. Group by severity, and inside each level put findings in the same file together.
 
 The report opens with the Phase 4 explanation. Regenerate it rather than pasting it back: the review
 passes and your own reading will have corrected some of what you believed about the change, and the

@@ -249,8 +249,8 @@ severity to draw attention.
 ## Reporting
 
 Each finding carries: file and line, what is wrong, why it matters, and what to do instead. Group
-by file, order by severity within the file, and merge duplicates across passes into one finding
-that names each pass that raised it.
+by severity, keep findings in the same file together within a level, and merge duplicates across
+passes into one finding that names each pass that raised it.
 
 State which dimensions ran, which were skipped and why, and how many candidate findings you
 discarded during verification. A review that reports only what it found, and never what it chose
