@@ -259,7 +259,10 @@ code.
 - **Note:** one or two short sentences with what the diff alone does not tell: the consequence, the
   rule, or the risk. The reader opens the diff for the rest. The script limits titles and notes, so
   that the page does not turn back into a wall of text.
-- **Refs:** the line that best shows the behavior first. Keep a ref to what fits on one screen where
+- **Refs:** the line that best shows the behavior first. Describe each one in `about`, in a few words
+  and at most 60 characters: the function or part that changes, then what it does or why, such as
+  "_settle(): reports only the version on view". Say what is particular to these lines, and do not
+  repeat the box's title. Keep a ref to what fits on one screen where
   you can. Use a whole file for tests, docs, and copies.
 - **Decisions:** put each one on the box that shows it.
 - **skim:** set it on boxes that need no careful reading.

@@ -112,7 +112,12 @@ class World:
         return json.loads(self.github_file.read_text())["log"]
 
     def review(self):
-        self.map_path.write_text(json.dumps(self.spec))
+        def described(box):
+            refs = [{"at": ref, "about": "What it does"} if isinstance(ref, str) else ref for ref in box.get("refs", [])]
+            return {**box, "refs": refs, "boxes": [described(child) for child in box.get("boxes", [])]}
+
+        boxes = [described(box) for box in self.spec["boxes"]]
+        self.map_path.write_text(json.dumps({**self.spec, "boxes": boxes}))
         return rm.Review(self.map_path, str(self.repo))
 
 
@@ -159,13 +164,13 @@ def test_changes_in_no_box_are_offered_so_a_file_is_not_viewed_early(world):
 
 
 def test_every_problem_in_a_map_is_reported_at_once(world):
-    world.spec["boxes"][0]["boxes"][0]["refs"] = ["a.py:1-3", "nope.py", "a.py:900"]
+    world.spec["boxes"][0]["boxes"][0]["refs"] = ["a.py:1-3", "nope.py", "a.py:900", {"at": "a.py:10"}]
     world.spec["boxes"][0]["decisions"] = ["D9"]
     world.spec["boxes"][1]["refs"].remove("b.md")
     with pytest.raises(rm.MapError) as error:
         world.review()
     text = str(error.value)
-    for part in ("a.py:1-3", "nope.py", "a.py:900", "D9", "b.md: not on the map"):
+    for part in ("a.py:1-3", "nope.py", "a.py:900", "D9", "b.md: not on the map", "a.py:10: about must have"):
         assert part in text
 
 
