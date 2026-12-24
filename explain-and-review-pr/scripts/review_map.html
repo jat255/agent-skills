@@ -23,6 +23,7 @@
   --removed-number: light-dark(#ffd3cf, #5c2a28);
   --problem: light-dark(#a40e26, #ff9a93);
   --problem-tint: light-dark(#fff0ee, #371c1c);
+  --found: light-dark(#fff0a8, #5c4a12);
   --comment: light-dark(#59636e, #a3adb8);
   --keyword: light-dark(#b31d28, #ff9a93);
   --string: light-dark(#0a3069, #a5d6ff);
@@ -38,6 +39,7 @@ body {
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 input[type=checkbox] { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); flex: none; cursor: pointer; }
+input[type=checkbox]:disabled { cursor: default; }
 code, pre { font-family: ui-monospace, monospace; font-size: 12px; }
 .quiet { color: var(--quiet); }
 .button {
@@ -59,6 +61,14 @@ header {
 h1 { font-size: 18px; line-height: 1.3; margin: 0; flex: 1 1 300px; }
 h1 a { color: inherit; text-decoration: none; }
 h1 a:hover { text-decoration: underline; }
+#search { display: flex; gap: 10px; align-items: center; }
+#query {
+  width: 260px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--text); font: inherit;
+}
+#query::placeholder { color: var(--quiet); opacity: 1; }
+#matches { min-width: 76px; font-size: 13px; }
+mark { background: var(--found); color: var(--text); border-radius: 2px; }
 #overall { width: 180px; }
 #progress { display: block; margin-bottom: 5px; font-size: 13px; }
 #problem {
@@ -172,6 +182,10 @@ tr.gap button:hover { background: var(--tint); color: var(--text); }
 <body>
 <header>
   <h1 id="title"></h1>
+  <div id="search" role="search">
+    <input type="search" id="query" placeholder="Find a file or box" aria-label="Find a file or box" autocomplete="off" spellcheck="false">
+    <span id="matches" class="quiet" role="status"></span>
+  </div>
   <div id="overall">
     <span id="progress" class="quiet" role="status"></span>
     <div class="bar"><div></div></div>
@@ -212,6 +226,7 @@ const fileRows = new Map();
 let current = null; // The section whose diff is open.
 let wholeFile = false;
 let revealed = new Set();
+let words = []; // What the search box asks for. Empty when it is not in use.
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -272,8 +287,60 @@ async function tick(keys, on) {
   draw();
 }
 
+const hasWords = (...texts) => {
+  const text = texts.join(" ").toLowerCase();
+  return words.every((word) => text.includes(word));
+};
+const boxFound = (box) => hasWords(box.id, box.title, box.note);
+const sectionFound = (key) => {
+  const ref = data.refs[key];
+  return hasWords(ref.path, ref.name, ref.about);
+};
+const isMatch = (box) => boxFound(box) || box.refs.some(sectionFound);
+// A box stays on a searched map when it, or a box inside it, matches.
+const isShown = (box) => !words.length || isMatch(box) || box.boxes.some(isShown);
+const countMatches = (boxes) => boxes.reduce((sum, box) => sum + isMatch(box) + countMatches(box.boxes), 0);
+
+// The text as nodes, with the searched words marked.
+function marked(text) {
+  if (!words.length) return [text];
+  const longestFirst = [...words].sort((a, b) => b.length - a.length);
+  const pattern = longestFirst.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return text.split(new RegExp(`(${pattern})`, "gi")).map((part, i) => (i % 2 ? el("mark", {}, part) : part));
+}
+
+function openTo(box) {
+  open.clear();
+  const parts = box.id.split(".");
+  parts.forEach((_, i) => open.add(parts.slice(0, i + 1).join(".")));
+}
+
+function clearSearch() {
+  $("query").value = "";
+  words = [];
+}
+
+function search() {
+  words = $("query").value.toLowerCase().split(/\s+/).filter(Boolean);
+  drawMap();
+  $("map").scrollTo(0, 0);
+  if (!words.length) scrollToOpen();
+}
+
+function scrollToOpen() {
+  [...document.querySelectorAll("#map .box.open")].pop()?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 // Opening a box closes its siblings, so the map stays on one branch.
+// On a searched map, it shows the box in its place on the full map.
 function toggle(box, siblings) {
+  if (words.length) {
+    clearSearch();
+    openTo(box);
+    drawMap();
+    scrollToOpen();
+    return;
+  }
   const wasOpen = open.has(box.id);
   for (const sibling of siblings) open.delete(sibling.id);
   if (!wasOpen) open.add(box.id);
@@ -297,8 +364,8 @@ function bar(done, total) {
 
 // A box's children, with the lines that lead to the open one marked.
 function drawChildren(boxes) {
-  const at = boxes.findIndex((box) => open.has(box.id));
-  return el("ul", {}, ...boxes.map((box, i) => {
+  const at = words.length ? -1 : boxes.findIndex((box) => open.has(box.id));
+  return el("ul", {}, ...boxes.filter(isShown).map((box, i) => {
     const names = [i === at && "on", i < at && "above", at >= 0 && "reach"].filter(Boolean);
     return el("li", { className: names.join(" ") }, drawBox(box, boxes));
   }));
@@ -307,11 +374,15 @@ function drawChildren(boxes) {
 function drawBox(box, siblings) {
   const keys = sectionsIn(box);
   const done = countDone(keys);
-  const isOpen = open.has(box.id);
+  const isOpen = words.length ? box.refs.includes(current) : open.has(box.id);
+  const refs = words.length ? box.refs.filter(sectionFound) : isOpen ? box.refs : [];
+  const boxTick = tickbox(keys, `Viewed: ${box.title}`);
+  // It would also tick the sections that a search hides.
+  boxTick.disabled = words.length > 0;
   const card = el("div", { className: `box${isOpen ? " open" : ""}${done === keys.length ? " done" : ""}` });
-  const button = el("button", { "aria-expanded": isOpen },
+  const button = el("button", words.length ? {} : { "aria-expanded": isOpen },
     el("span", { className: "quiet" }, box.id === "Other" ? "" : `${box.id} `),
-    el("span", { className: "name" }, box.title));
+    el("span", { className: "name" }, ...marked(box.title)));
   button.dataset.focus = `box ${box.id}`;
   // The title button's own clicks arrive here too.
   card.addEventListener("click", (event) => {
@@ -322,37 +393,38 @@ function drawBox(box, siblings) {
     toggle(box, siblings);
   });
   card.append(el("div", { className: "top" },
-    tickbox(keys, `Viewed: ${box.title}`), button,
+    boxTick, button,
     box.skim ? el("span", { className: "skim quiet" }, "Skim") : null,
     el("span", { className: "quiet count", title: "Sections viewed" }, `${done}/${keys.length}`)));
-  if (box.note) card.append(el("p", { className: "note quiet" }, box.note));
+  if (box.note) card.append(el("p", { className: "note quiet" }, ...marked(box.note)));
   if (done && done < keys.length) card.append(bar(done, keys.length));
-  if (isOpen) {
+  if (isOpen && !words.length) {
     for (const name of box.decisions) {
       card.append(el("p", { className: "decision" }, el("strong", {}, `${name} `), data.decisions[name]));
     }
-    if (box.refs.length) {
-      card.append(el("ul", { className: "sections" }, ...box.refs.flatMap((key, i) => {
-        const ref = data.refs[key];
-        // Lines go beside the name. A whole file has none, and its name is above.
-        const show = el("button", { title: ref.path, "aria-current": key === current },
-          el("span", { className: "first" },
-            el("span", { className: ref.name ? "part" : "" }, ref.name || ref.about || "Change"),
-            el("span", { className: "lines" }, ref.label)),
-          ref.name ? el("span", { className: "about" }, ref.about) : null);
-        show.dataset.focus = `section ${key}`;
-        show.addEventListener("click", () => showDiff(key));
-        const names = [key === current && "current", ticked.has(key) && "seen"].filter(Boolean);
-        const item = el("li", { className: names.join(" ") },
-          tickbox([key], `Viewed: ${ref.name || ref.about || box.title}, ${label(ref)}`), show);
-        const sameFile = i > 0 && data.refs[box.refs[i - 1]].path === ref.path;
-        return sameFile ? [item] : [el("li", { className: "file-name", title: ref.path }, fileName(ref.path)), item];
-      })));
-    }
+  }
+  if (refs.length) {
+    card.append(el("ul", { className: "sections" }, ...refs.flatMap((key, i) => {
+      const ref = data.refs[key];
+      // Lines go beside the name. A whole file has none, and its name is above.
+      const show = el("button", { title: ref.path, "aria-current": key === current },
+        el("span", { className: "first" },
+          el("span", { className: ref.name ? "part" : "" }, ...marked(ref.name || ref.about || "Change")),
+          el("span", { className: "lines" }, ref.label)),
+        ref.name ? el("span", { className: "about" }, ...marked(ref.about)) : null);
+      show.dataset.focus = `section ${key}`;
+      show.addEventListener("click", () => showDiff(key));
+      const names = [key === current && "current", ticked.has(key) && "seen"].filter(Boolean);
+      const item = el("li", { className: names.join(" ") },
+        tickbox([key], `Viewed: ${ref.name || ref.about || box.title}, ${label(ref)}`), show);
+      const sameFile = i > 0 && data.refs[refs[i - 1]].path === ref.path;
+      return sameFile ? [item] : [el("li", { className: "file-name", title: ref.path },
+        el("span", {}, ...(words.length ? marked(ref.path) : [fileName(ref.path)]))), item];
+    })));
   }
   const branch = el("div", { className: "branch" }, card);
   branch.dataset.box = box.id;
-  if (isOpen && box.boxes.length) {
+  if (words.length ? box.boxes.some(isShown) : isOpen && box.boxes.length) {
     branch.append(drawChildren(box.boxes));
   }
   return branch;
@@ -364,6 +436,8 @@ function drawMap() {
   const viewed = files.filter((path) => sectionsOf(path).every((key) => ticked.has(key))).length;
   $("progress").textContent = `${viewed} of ${files.length} files viewed`;
   document.querySelector("#overall .bar > div").style.width = `${(100 * viewed) / files.length}%`;
+  const matches = countMatches(data.boxes);
+  $("matches").textContent = !words.length ? "" : matches ? `${matches} box${matches > 1 ? "es" : ""}` : "No matches";
   const root = el("div", { className: "branch root" },
     el("div", { className: "root-box" }, `PR ${data.number}`),
     drawChildren(data.boxes));
@@ -499,16 +573,16 @@ async function showDiff(key) {
   wholeFile = false;
   revealed = new Set();
   // Open the map at the box this section belongs to.
-  open.clear();
-  const parts = boxOf.get(key).id.split(".");
-  parts.forEach((_, i) => open.add(parts.slice(0, i + 1).join(".")));
+  openTo(boxOf.get(key));
+  if (!sectionFound(key)) clearSearch();
   $("diff").hidden = false;
   document.querySelector("main").classList.add("split");
   drawDiffHead();
   drawRows();
   drawMap();
-  document.querySelector("#map [aria-current=true]")?.closest(".box")
-    .scrollIntoView({ block: "nearest", inline: "nearest" });
+  const section = document.querySelector("#map [aria-current=true]");
+  (words.length ? section?.closest("li") : section?.closest(".box"))
+    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   scrollToSection();
   $("path").focus({ preventScroll: true });
 }
@@ -536,6 +610,15 @@ $("scope").addEventListener("click", () => {
   drawDiffHead();
   drawRows();
   scrollToSection();
+});
+$("query").addEventListener("input", () => data && search());
+$("query").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !event.target.value) return;
+  // Escape clears the search first, and closes the diff the next time.
+  event.preventDefault();
+  event.stopPropagation();
+  clearSearch();
+  search();
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && current) closeDiff();

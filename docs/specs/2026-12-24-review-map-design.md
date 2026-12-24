@@ -8,6 +8,8 @@ from a mind map, open the diff behind any reference, and tick files off as they 
 - A page with the pull request at the root and boxes that open to the right, one branch at a time.
 - Each box has a title, one line of explanation, and references to line ranges ("sections").
 - A section opens its diff beside the map. The whole file is one click further.
+- A search narrows the map to the boxes that match a file path, a section, or a box's own text. Clicking a
+  matching box clears the search and shows the box in its place on the full map.
 - Each section has its own tick. A file is marked viewed on GitHub when its last section is ticked,
   and unmarked when any of them is cleared.
 
