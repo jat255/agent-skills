@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review map</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #16181c);
+  --text: light-dark(#1f2328, #e3e6ea);
+  --quiet: light-dark(#59636e, #9aa4af);
+  --line: light-dark(#d1d9e0, #3a4048);
+  --hover: light-dark(#f3f5f7, #22262b);
+  --accent: light-dark(#0969da, #6cb0ff);
+  --added: light-dark(#dafbe1, #17351f);
+  --removed: light-dark(#ffebe9, #43201f);
+  --problem: light-dark(#a40e26, #ff9a93);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; height: 100vh; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+a, .link { color: var(--accent); }
+.link { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+input[type=checkbox] { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+code, pre { font-family: ui-monospace, monospace; font-size: 12px; }
+.quiet { color: var(--quiet); }
+
+header { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 4px 16px; flex-wrap: wrap; align-items: baseline; }
+h1 { font-size: 16px; margin: 0; flex: 1 1 300px; }
+#problem { color: var(--problem); padding: 8px 16px; border-bottom: 1px solid var(--line); white-space: pre-line; }
+#problem:empty { display: none; }
+
+main { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+#map { overflow: auto; padding: 16px; }
+#diff { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+#diff[hidden] { display: none; }
+main.split { grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr); }
+main.split #diff { border-top: 1px solid var(--line); }
+@media (min-width: 1100px) {
+  main.split { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
+  main.split #diff { border-top: 0; border-left: 1px solid var(--line); }
+}
+
+/* The map: each list sits to the right of the box it belongs to. */
+#map ul { list-style: none; margin: 0; padding: 0; }
+.branch { display: flex; align-items: flex-start; width: max-content; }
+.branch > ul { margin-left: 16px; }
+.branch > ul > li { position: relative; padding: 0 0 8px 16px; }
+.branch > ul > li::before { content: ""; position: absolute; left: 0; top: 18px; width: 16px; border-top: 1px solid var(--line); }
+.branch > ul > li::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--line); }
+.branch > ul > li:first-child::after { top: 18px; }
+.branch > ul > li:last-child::after { bottom: auto; height: 18px; }
+.branch > ul > li:only-child::after { display: none; }
+.branch.root > ul { margin-left: 0; }
+.root-box { padding: 8px 0; width: 64px; font-weight: 600; }
+.box { width: 270px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.box.open { border-color: var(--accent); }
+.top { display: flex; gap: 8px; }
+.top button { flex: 1; min-width: 0; }
+.top button:hover .name { text-decoration: underline; }
+.name { font-weight: 600; }
+.done .name { font-weight: 400; color: var(--quiet); }
+.count { white-space: nowrap; }
+.note { margin: 2px 0 0 24px; }
+.decision { margin: 6px 0 0 24px; }
+.sections { margin: 8px 0 0 !important; }
+.sections li { display: flex; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.sections button { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sections button:hover { text-decoration: underline; }
+.sections button[aria-current=true] { color: var(--accent); }
+
+.diff-head { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+h2:focus { outline: none; }
+h2 { font: 600 13px/1.4 ui-monospace, monospace; margin: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
+.diff-head label { display: inline-flex; gap: 6px; font-weight: 600; }
+#rows { overflow: auto; flex: 1; }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+td { padding: 0 8px; vertical-align: top; font: 12px/1.6 ui-monospace, monospace; }
+td.n { width: 48px; text-align: right; color: var(--quiet); user-select: none; padding: 0 6px; }
+td.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+tr.add { background: var(--added); }
+tr.del { background: var(--removed); }
+tr.in td:first-child { box-shadow: inset 3px 0 var(--accent); }
+tr.gap td { padding: 0; }
+tr.gap button { width: 100%; padding: 4px 16px; color: var(--accent); font: 12px/1.6 system-ui, sans-serif; }
+tr.gap button:hover { background: var(--hover); }
+.empty { padding: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <span id="progress" class="quiet" role="status"></span>
+</header>
+<div id="problem" role="alert"></div>
+<main>
+  <nav id="map" aria-label="Map"></nav>
+  <section id="diff" aria-label="Diff" hidden>
+    <div class="diff-head">
+      <div class="row">
+        <h2 id="path" tabindex="-1"></h2>
+        <button id="scope" class="link"></button>
+        <a id="github" target="_blank" rel="noopener">Open on GitHub</a>
+        <button id="close" class="link">Close</button>
+      </div>
+      <div class="row" style="margin-top: 6px">
+        <label><input type="checkbox" id="viewed"> <span id="viewed-label"></span></label>
+        <span id="file-progress" class="quiet"></span>
+        <button id="next" class="link">Next section</button>
+      </div>
+      <div id="others" class="row" style="margin-top: 6px"></div>
+    </div>
+    <div id="rows"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const CONTEXT = 3; // Unchanged lines shown around a change.
+const REVEAL = 20; // Lines added to each end of a gap by one click.
+const token = location.hash.slice(1);
+const $ = (id) => document.getElementById(id);
+let data, order, ticked = new Set(), busy = false;
+const open = new Set();
+const fileRows = new Map();
+let current = null; // The section whose diff is open.
+let wholeFile = false;
+let revealed = new Set();
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (name in node) node[name] = value;
+    else node.setAttribute(name, value);
+  }
+  node.append(...children.filter((child) => child !== null));
+  return node;
+}
+
+async function api(path, body) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: { "X-Review-Token": token },
+      body: body && JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("The map's server has stopped. Ask for the map to be opened again.");
+  }
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+const sectionsIn = (box) => [...box.refs, ...box.boxes.flatMap(sectionsIn)];
+const sectionsOf = (path) => order.filter((key) => data.refs[key].path === path);
+const countDone = (keys) => keys.filter((key) => ticked.has(key)).length;
+const boxOf = new Map();
+
+function tickbox(keys, label) {
+  const done = countDone(keys);
+  const box = el("input", { type: "checkbox", checked: done === keys.length, "aria-label": label });
+  box.indeterminate = done > 0 && done < keys.length;
+  box.dataset.focus = `tick ${label}`;
+  box.addEventListener("change", () => tick(keys, done < keys.length));
+  return box;
+}
+
+async function tick(keys, on) {
+  if (busy) return draw(); // Puts the clicked box back.
+  busy = true;
+  const asked = keys.filter((key) => ticked.has(key) !== on);
+  const before = new Set(ticked);
+  for (const key of asked) on ? ticked.add(key) : ticked.delete(key);
+  draw();
+  try {
+    const result = await api("/api/tick", { sections: asked, on });
+    ticked = new Set(result.ticked);
+    $("problem").textContent = result.errors.join("\n") || data.problem;
+  } catch (error) {
+    ticked = before;
+    $("problem").textContent = error.message;
+  }
+  busy = false;
+  draw();
+}
+
+// Opening a box closes its siblings, so the map stays on one branch.
+function toggle(box, siblings) {
+  const wasOpen = open.has(box.id);
+  for (const sibling of siblings) open.delete(sibling.id);
+  if (!wasOpen) open.add(box.id);
+  drawMap();
+  if (!wasOpen) {
+    const branch = document.querySelector(`[data-box="${box.id}"]`);
+    const target = branch.querySelector(":scope > ul") ?? branch;
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    branch.firstChild.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
+const fileName = (path) => path.split("/").pop();
+const label = (ref) => (ref.label ? `${fileName(ref.path)}:${ref.label}` : fileName(ref.path));
+
+function drawBox(box, siblings) {
+  const keys = sectionsIn(box);
+  const done = countDone(keys);
+  const isOpen = open.has(box.id);
+  const card = el("div", { className: `box${isOpen ? " open" : ""}${done === keys.length ? " done" : ""}` });
+  const button = el("button", { "aria-expanded": isOpen },
+    el("span", { className: "quiet" }, box.id === "Other" ? "" : `${box.id} `),
+    el("span", { className: "name" }, box.title));
+  button.dataset.focus = `box ${box.id}`;
+  button.addEventListener("click", () => toggle(box, siblings));
+  card.append(el("div", { className: "top" },
+    tickbox(keys, `Viewed: ${box.title}`), button,
+    el("span", { className: "quiet count", title: "Sections viewed" }, `${done}/${keys.length}`)));
+  if (box.note) card.append(el("p", { className: "note quiet" }, box.note + (box.skim ? " Skim this one." : "")));
+  if (isOpen) {
+    for (const name of box.decisions) {
+      card.append(el("p", { className: "decision" }, el("strong", {}, `${name} `), data.decisions[name]));
+    }
+    if (box.refs.length) {
+      card.append(el("ul", { className: "sections" }, ...box.refs.map((key) => {
+        const ref = data.refs[key];
+        const show = el("button", { title: ref.path, "aria-current": key === current }, el("code", {}, label(ref)));
+        show.dataset.focus = `section ${key}`;
+        show.addEventListener("click", () => showDiff(key));
+        return el("li", {}, tickbox([key], `Viewed: ${label(ref)}, ${box.title}`), show);
+      })));
+    }
+  }
+  const branch = el("div", { className: "branch" }, card);
+  branch.dataset.box = box.id;
+  if (isOpen && box.boxes.length) {
+    branch.append(el("ul", {}, ...box.boxes.map((child) => el("li", {}, drawBox(child, box.boxes)))));
+  }
+  return branch;
+}
+
+function drawMap() {
+  const focused = document.activeElement?.dataset?.focus;
+  const files = Object.keys(data.files);
+  const viewed = files.filter((path) => sectionsOf(path).every((key) => ticked.has(key))).length;
+  $("progress").textContent = `${viewed} of ${files.length} files viewed`;
+  const root = el("div", { className: "branch root" },
+    el("div", { className: "root-box" }, `PR ${data.number}`),
+    el("ul", {}, ...data.boxes.map((box) => el("li", {}, drawBox(box, data.boxes)))));
+  const { scrollTop, scrollLeft } = $("map");
+  $("map").replaceChildren(root);
+  $("map").scrollTo(scrollLeft, scrollTop);
+  if (focused) {
+    [...document.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focused)
+      ?.focus({ preventScroll: true });
+  }
+}
+
+function drawDiffHead() {
+  if (!current) return;
+  const ref = data.refs[current];
+  const keys = sectionsOf(ref.path);
+  const others = keys.filter((key) => key !== current);
+  $("path").textContent = ref.path;
+  $("github").href = data.files[ref.path].url;
+  $("viewed").checked = ticked.has(current);
+  $("viewed-label").textContent = ref.label ? `Viewed lines ${ref.label}` : "Viewed file";
+  const done = countDone(keys);
+  $("file-progress").textContent = others.length ? `${done} of ${keys.length} sections of this file viewed` : "";
+  $("scope").hidden = !ref.label;
+  $("scope").textContent = wholeFile ? "Show section only" : "Show whole file";
+  $("next").hidden = !nextSection();
+  $("others").replaceChildren(...(others.length ? [el("span", { className: "quiet" }, "Also in this file:")] : []),
+    ...others.map((key) => {
+      const name = data.refs[key].label || "whole file";
+      const button = el("button", { className: "link", title: boxOf.get(key).title }, name);
+      button.addEventListener("click", () => showDiff(key));
+      return el("span", {}, button, ticked.has(key) ? " (viewed)" : "");
+    }));
+}
+
+function nextSection() {
+  const start = order.indexOf(current);
+  return [...order.slice(start + 1), ...order.slice(0, start)].find((key) => !ticked.has(key));
+}
+
+function shownRows(rows, ref) {
+  const shown = new Set(revealed);
+  const whole = wholeFile || !ref.label;
+  rows.forEach((row, i) => {
+    const inSection = i >= ref.low && i <= ref.high;
+    if (whole ? row[0] !== " " : inSection) {
+      for (let j = i - CONTEXT; j <= i + CONTEXT; j++) if (rows[j]) shown.add(j);
+    }
+  });
+  if (ref.label) for (let i = ref.low; i <= ref.high; i++) shown.add(i);
+  // A gap of one line takes as much room as the line.
+  rows.forEach((_, i) => {
+    if (!shown.has(i) && (i === 0 || shown.has(i - 1)) && (i === rows.length - 1 || shown.has(i + 1))) shown.add(i);
+  });
+  return shown;
+}
+
+function drawRows() {
+  const ref = data.refs[current];
+  const rows = fileRows.get(ref.path);
+  if (!rows.length) {
+    $("rows").replaceChildren(el("p", { className: "empty quiet" },
+      "No text changes to show. The file is empty, renamed, binary, or has a new mode."));
+    return;
+  }
+  const shown = shownRows(rows, ref);
+  const body = el("tbody");
+  for (let i = 0; i < rows.length; i++) {
+    if (!shown.has(i)) {
+      let end = i;
+      while (end + 1 < rows.length && !shown.has(end + 1)) end++;
+      const changed = rows.slice(i, end + 1).some((row) => row[0] !== " ");
+      const count = end - i + 1;
+      const button = el("button", {},
+        `Show ${count > 2 * REVEAL ? "more of " : ""}${count} ${changed ? "" : "unchanged "}line${count > 1 ? "s" : ""}`
+        + (changed ? ", including other changes" : ""));
+      const first = i;
+      button.addEventListener("click", () => {
+        for (let j = first; j <= end; j++) {
+          if (count <= 2 * REVEAL || (first > 0 && j < first + REVEAL) || (end < rows.length - 1 && j > end - REVEAL)) {
+            revealed.add(j);
+          }
+        }
+        const { scrollTop } = $("rows");
+        drawRows();
+        $("rows").scrollTop = scrollTop;
+      });
+      body.append(el("tr", { className: "gap" }, el("td", { colSpan: 3 }, button)));
+      i = end;
+      continue;
+    }
+    const [kind, oldLine, newLine, text] = rows[i];
+    const names = [];
+    if (kind === "+") names.push("add");
+    if (kind === "-") names.push("del");
+    if (ref.label && i >= ref.low && i <= ref.high) names.push("in");
+    body.append(el("tr", { className: names.join(" ") },
+      el("td", { className: "n" }, String(oldLine ?? "")),
+      el("td", { className: "n" }, String(newLine ?? "")),
+      el("td", { className: "text" }, `${kind} ${text}`)));
+  }
+  // The first row sets the widths, and it can be a gap that spans every column.
+  const columns = el("colgroup", {}, el("col", { width: "48" }), el("col", { width: "48" }), el("col"));
+  $("rows").replaceChildren(el("table", {}, columns, body));
+}
+
+const scrollToSection = () => {
+  const first = document.querySelector("#rows tr.in");
+  $("rows").scrollTop = first ? Math.max(0, first.offsetTop - 70) : 0;
+};
+
+async function showDiff(key) {
+  const { path } = data.refs[key];
+  try {
+    if (!fileRows.has(path)) fileRows.set(path, await api(`/api/file?path=${encodeURIComponent(path)}`));
+  } catch (error) {
+    $("problem").textContent = error.message;
+    return;
+  }
+  current = key;
+  wholeFile = false;
+  revealed = new Set();
+  // Open the map at the box this section belongs to.
+  open.clear();
+  const parts = boxOf.get(key).id.split(".");
+  parts.forEach((_, i) => open.add(parts.slice(0, i + 1).join(".")));
+  $("diff").hidden = false;
+  document.querySelector("main").classList.add("split");
+  drawDiffHead();
+  drawRows();
+  drawMap();
+  document.querySelector("#map [aria-current=true]")?.closest(".box")
+    .scrollIntoView({ block: "nearest", inline: "nearest" });
+  scrollToSection();
+  $("path").focus({ preventScroll: true });
+}
+
+function closeDiff() {
+  const key = current;
+  current = null;
+  $("diff").hidden = true;
+  document.querySelector("main").classList.remove("split");
+  drawMap();
+  [...document.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === `section ${key}`)?.focus();
+}
+
+function draw() {
+  drawMap();
+  drawDiffHead();
+}
+
+$("viewed").addEventListener("change", (event) => tick([current], event.target.checked));
+$("next").addEventListener("click", () => showDiff(nextSection()));
+$("close").addEventListener("click", closeDiff);
+$("scope").addEventListener("click", () => {
+  wholeFile = !wholeFile;
+  revealed = new Set();
+  drawDiffHead();
+  drawRows();
+  scrollToSection();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && current) closeDiff();
+});
+
+(async () => {
+  try {
+    data = await api("/api/map");
+  } catch (error) {
+    $("problem").textContent = error.message;
+    return;
+  }
+  ticked = new Set(data.ticked);
+  const walk = (box) => {
+    for (const key of box.refs) boxOf.set(key, box);
+    box.boxes.forEach(walk);
+  };
+  data.boxes.forEach(walk);
+  order = data.boxes.flatMap(sectionsIn);
+  document.title = `PR ${data.number}: ${data.title}`;
+  $("title").append(el("a", { href: data.url, target: "_blank", rel: "noopener" }, data.title));
+  $("problem").textContent = data.problem;
+  draw();
+})();
+</script>
+</body>
+</html>

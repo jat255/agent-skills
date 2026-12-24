@@ -2,10 +2,10 @@
 name: explain-and-review-pr
 description: |
   Walk through a pull request step by step, design first, then review it: a map of the change, its
-  design decisions, the code in chunks, and the findings, with a pause after each. Use when asked to
-  explain and review a PR, to be walked through or guided through a PR, or to understand or get up to
-  speed on a large or unfamiliar PR before judging it, given a number, a GitHub URL, or nothing when
-  the current branch has one. For a review in one report, use review-pr.
+  design decisions, the code as an interactive map with diffs, and the findings, with a pause after
+  each. Use when asked to explain and review a PR, to be walked through or guided through a PR, or to
+  understand or get up to speed on a large or unfamiliar PR before judging it, given a number, a
+  GitHub URL, or nothing when the current branch has one. For a review in one report, use review-pr.
 compatibility: claude-code cursor codex gemini-cli opencode
 allowed-tools:
   - Bash(git:*)
@@ -20,6 +20,7 @@ allowed-tools:
   - mcp__t3-code__html_preview
   - mcp__t3-code__html_render
   - mcp__t3-code__send_to_user
+  - mcp__t3-code__preview_open
   - AskUserQuestion
 ---
 
@@ -68,8 +69,7 @@ The "Tone" rules in `review-pr` Phase 4 apply to every stop.
 
 ### Asking for the next step
 
-When the harness has a question tool (`AskUserQuestion` in Claude Code), end stops 1 to 3 and each
-opened chunk with it:
+When the harness has a question tool (`AskUserQuestion` in Claude Code), end stops 1 and 2 with it:
 
 1. Send the stop's text, without its last line (the one that offers "next"). In T3 Code, send it with
    `send_to_user`, because text before a tool call can be cut to one line. That tool takes 4,000
@@ -81,15 +81,15 @@ opened chunk with it:
 | --- | --- | --- |
 | Stop 1 | What next for PR #<number>? | "Decisions"; "Findings" (skip the walkthrough); "Full report" |
 | Stop 2 | How do D1 to D<n> look? | "Agree with all" (mark each one agree, go to stop 3); "Next" (leave them not marked, go to stop 3); "Findings" |
-| Stop 3 menu, and each chunk | Which chunk next? | Up to three unopened chunks, the ones to read first; "Findings" |
 
 The reader can type an answer in place of an option, such as "question D3, reject D5" or a question about
 the code. Treat it as a normal reply: mark, park, or answer it, then ask again with the options that
 still apply. Background results that arrive while the question is open wait for the answer, and go in
 the notes file then.
 
-Without a question tool, keep the last line of the stop's template and end your turn. Stop 4 asks for
-the reader's concern in plain text in every harness, because options would suggest an answer.
+Without a question tool, keep the last line of the stop's template and end your turn. Stop 3 ends in
+plain text in every harness, because the reader explores the page at their own pace. So does stop 4's
+question about the reader's concern, because options would suggest an answer.
 
 ---
 
@@ -113,7 +113,7 @@ the reader's concern in plain text in every harness, because options would sugge
    - the workspace path and who created it (you, T3, or already there), and any base worktree;
    - the current stop, and the user's answers about checks and demonstrations;
    - each decision with the reader's mark, and their concerns in their own words;
-   - parked questions with their chunk, and the chunks opened;
+   - parked questions with their chunk, the map's path, and the boxes with sections left;
    - check and demonstration results, and findings waiting for stop 4.
 
 ### When background work finishes
@@ -230,7 +230,7 @@ marked", which is different from agreement.
 
 - **question:** discuss it at the design level now, and keep it for stop 4.
 - **reject:** keep it for stop 4 as a design-level finding, with the reader's reason.
-- **dig in:** open the chunk that contains it now, and end that message with the chunk menu.
+- **dig in:** go to stop 3 now, and name the box that shows it as the one to start with.
 
 After you discuss a questioned decision, end with `"next" for the chunks.` When the marks leave
 nothing to discuss, go straight to stop 3.
@@ -239,33 +239,73 @@ nothing to discuss, go straight to stop 3.
 
 ## Stop 3: Chunks
 
-First the menu. List the subsystems from the map in dependency order, so that each one relies only on
-those above it:
+The chunks are a page that the reader explores: a map with a box for each chunk, smaller boxes inside
+it, and the diff behind every line reference. The reader ticks off sections there. When the last
+section of a file is ticked, the page marks the file as viewed on GitHub, from the reader's account.
+Never tick a section, or mark a file, for them.
+
+### Write the map
+
+Write `review-pr-<number>-map.json` next to the notes file. The top of
+`scripts/review_map.py` (in this skill's folder) describes its format. Set `base` and `head` to the pull request's own
+commits on GitHub, and take line numbers from that `head`, even when you review unpushed or rebased
+code.
+
+- **Top boxes** are the chunks, in dependency order, so the page numbers them as you did (`C1`, `C2`).
+  Put docs and other leftovers in a last box.
+- **Boxes inside a chunk** are the behaviors in it, usually three to seven, with the most important
+  first. Name a behavior ("A failed rewrite gives the view back"), and keep file and function
+  names for the refs. Group tests and synced or generated copies in boxes of their own.
+- **Note:** one or two short sentences with what the diff alone does not tell: the consequence, the
+  rule, or the risk. The reader opens the diff for the rest. The script limits titles and notes, so
+  that the page does not turn back into a wall of text.
+- **Refs:** the line that best shows the behavior first. Keep a ref to what fits on one screen where
+  you can. Use a whole file for tests, docs, and copies.
+- **Decisions:** put each one on the box that shows it.
+- **skim:** set it on boxes that need no careful reading.
+
+Then check it, and fix what it reports:
 
 ```
-**Stop 3 of 4: Chunks** · <n> parked
-
-**C1. <Subsystem>** (read): <why, in one line> · 2 parked
-**C2. <Subsystem>** (skim): <why, in one line>
-
-I would read <C1 and C3>. Which one first? (or "next" for the findings)
+python3 <this skill's folder>/scripts/review_map.py check <map> --repo <workspace path>
 ```
 
-Recommend **read** for a chunk that contains a questioned or costly decision, or that existing users
-reach. Recommend **skim** for the rest.
+It fails when a changed file is not on the map or a ref has no changes. It also lists changed lines
+that no box covers. Widen a ref or add a box for the ones that matter; the page shows the
+rest under "Other changes".
 
-Then open one chunk per turn, only those the reader picks:
+### Open the page
 
-1. **Its role,** in one or two sentences that connect it to the map and its decisions.
-2. **A flow or sequence diagram,** when three or more parts interact.
-3. **One path traced end to end:** a real input, followed through the functions it reaches to the
-   result, with a line reference at each step.
-4. **The rest of its files,** using the "File-by-file breakdown" rules in `review-pr` Phase 4: one
-   line for each change that the path did not already show.
-5. **Its parked questions,** answered in full and quoted by ID.
+Run the same command with `serve` in place of `check`. It starts in the background and prints a URL.
+In T3 Code, open the URL with `preview_open`, which shows it beside the chat. Elsewhere, add `--open` to
+use the reader's browser. Then send this and end your turn, without a question tool, because the
+reader may be on the page for a long time:
 
-A chunk can take two screens (roughly 600 words). End with the chunks that remain:
-`Next: C3, or "next" for the findings.`
+```
+**Stop 3 of 4: Chunks**
+
+[The map of PR #<number>](<URL>) is open. I would start with <C1.1 and C2.1>, because <why, in one line>.
+
+<Each parked question, quoted by ID, with its answer in one to three sentences and the box that shows it.>
+
+Ticking a file's last section marks the file as viewed on GitHub. Ask me about any box by its ID, or say "findings" when you are done.
+```
+
+When the reader asks about a box, answer in about 150 words or fewer, and give its line references. Do not
+retell the whole chunk. Add a diagram only when the question is about how parts interact.
+
+To correct the map, edit the file, run `check`, and ask the reader to reload the page. Ticks stay on
+sections whose lines did not change. If the page has stopped, run `serve` again.
+
+When the reader leaves this stop, run `status` and record in the notes which boxes have sections left.
+Run `stop` in Phase 11, or when the reader says that they are done.
+
+### Without the page
+
+When you cannot run the script, or the reader is not on this machine, send the chunks in chat. Send
+the top boxes as a list with one line each, and mark each one read or skim. Then open one chunk per
+turn, the one the reader picks: its behaviors, one line each with a line reference, in at most 200
+words.
 
 ---
 
@@ -300,7 +340,7 @@ Leave this section out when the reader never saw stop 2.
 
 Under "Findings", put a **Design** group before CRITICAL: each decision the reader questioned or
 rejected, and each finding about structure, ownership, or public surface, with its severity. The
-rest keep the Phase 9 shape. List the chunks that were not opened under "Not covered". When the
+rest keep the Phase 9 shape. List the boxes with sections left under "Not covered" (from the map's `status`). When the
 reader named a concern, open the report with it and say whether the findings support it.
 
 ---
@@ -322,7 +362,7 @@ Answer in full straight away in two cases:
 - The answer could change how the reader judges a decision. Say which decision.
 - The reader asks for the same detail a second time.
 
-When a question's chunk was never opened, answer it in one line under "Decisions" in the stop 4
+Stop 3 answers the parked questions. When the reader skipped it, answer each one in one line under "Decisions" in the stop 4
 report.
 
 ---
@@ -365,7 +405,7 @@ The reader can leave from any stop:
 | "done" | Stop any background work that you started. Say that the review is incomplete and what did not run, then give the findings confirmed so far in one line each. Go to Phase 11. |
 
 A rejected design is itself a design-level finding, with the reader's reason. In every case, name
-the chunks that were not opened, under "Not covered" when there is a report. After a report or the
+the boxes with sections left, or every chunk when the map was never opened, under "Not covered" when there is a report. After a report or the
 findings, continue with Phase 10 and then Phase 11.
 
 ## When the head moves
@@ -378,5 +418,6 @@ When the head moved, fetch `pull/<number>/head`, list the new commits in one lin
 decisions or chunks they touch. Ask whether to include them or to finish on the reviewed commit.
 
 To include them, update a worktree that you created to the new head. In an existing checkout, offer
-`git pull --ff-only`. Then record the new SHAs, correct any decision they affect, and rerun the checks
+`git pull --ff-only`. Then record the new SHAs, update the map's `head` and line numbers (the page marks
+no files as viewed until its `head` matches GitHub), correct any decision they affect, and rerun the checks
 and passes on the files that changed. Say in the report which commit the findings describe.
