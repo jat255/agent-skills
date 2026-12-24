@@ -30,4 +30,4 @@ from a mind map, open the diff behind any reference, and tick files off as they 
 | Page inside the chat | No way to call GitHub from it |
 | Static HTML file | Would need a GitHub token in the file |
 
-**Out of scope:** comments from the page, findings on the map, syntax colors.
+**Out of scope:** comments from the page, findings on the map.

@@ -16,6 +16,12 @@
   --added: light-dark(#dafbe1, #17351f);
   --removed: light-dark(#ffebe9, #43201f);
   --problem: light-dark(#a40e26, #ff9a93);
+  --comment: light-dark(#59636e, #a3adb8);
+  --keyword: light-dark(#b31d28, #ff9a93);
+  --string: light-dark(#0a3069, #a5d6ff);
+  --number: light-dark(#0550ae, #79c0ff);
+  --function: light-dark(#6639ba, #d8b4ff);
+  --builtin: light-dark(#116329, #7ee787);
 }
 * { box-sizing: border-box; }
 body {
@@ -87,6 +93,12 @@ td.text { white-space: pre-wrap; overflow-wrap: anywhere; }
 tr.add { background: var(--added); }
 tr.del { background: var(--removed); }
 tr.in td:first-child { box-shadow: inset 3px 0 var(--accent); }
+.comment { color: var(--comment); }
+.keyword { color: var(--keyword); }
+.string { color: var(--string); }
+.number { color: var(--number); }
+.function { color: var(--function); }
+.builtin { color: var(--builtin); }
 tr.gap td { padding: 0; }
 tr.gap button { width: 100%; padding: 4px 16px; color: var(--accent); font: 12px/1.6 system-ui, sans-serif; }
 tr.gap button:hover { background: var(--hover); }
@@ -340,7 +352,7 @@ function drawRows() {
       i = end;
       continue;
     }
-    const [kind, oldLine, newLine, text] = rows[i];
+    const [kind, oldLine, newLine, parts] = rows[i];
     const names = [];
     if (kind === "+") names.push("add");
     if (kind === "-") names.push("del");
@@ -348,7 +360,8 @@ function drawRows() {
     body.append(el("tr", { className: names.join(" ") },
       el("td", { className: "n" }, String(oldLine ?? "")),
       el("td", { className: "n" }, String(newLine ?? "")),
-      el("td", { className: "text" }, `${kind} ${text}`)));
+      el("td", { className: "text" }, `${kind} `,
+        ...parts.map(([name, text]) => (name ? el("span", { className: name }, text) : text)))));
   }
   // The first row sets the widths, and it can be a gap that spans every column.
   const columns = el("colgroup", {}, el("col", { width: "48" }), el("col", { width: "48" }), el("col"));

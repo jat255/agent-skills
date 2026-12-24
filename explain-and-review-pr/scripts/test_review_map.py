@@ -1,6 +1,6 @@
 """Tests for the review map: which diff lines a box covers, and when GitHub is told.
 
-Run with:  uv run --with pytest pytest explain-and-review-pr/scripts/test_review_map.py
+Run with:  uv run --with pytest --with pygments pytest explain-and-review-pr/scripts/test_review_map.py
 """
 
 import json
@@ -169,6 +169,22 @@ def test_every_problem_in_a_map_is_reported_at_once(world):
         assert part in text
 
 
+# --- Syntax colors --------------------------------------------------------
+
+
+def test_a_changed_line_inside_a_long_string_is_colored_as_a_string():
+    rows = [[" ", 1, 1, 'x = """'], ["-", 2, None, "if old"], ["+", None, 2, "if new"], [" ", 3, 3, '"""']]
+    colored = rm.color_rows("a.py", rows)
+    assert [row[3] for row in colored[1:3]] == [[["string", "if old"]], [["string", "if new"]]]
+
+
+@pytest.mark.parametrize("path", ["a.py", "a.R", "a.js", "a.qmd", "a.json", "a.unknown", "Makefile"])
+def test_coloring_never_changes_the_text(path):
+    lines = ["", "\tdef f(x):  # é", "```{r}", "", "\ufeffodd \x0c text", '{"a": 1}', "  ", ""]
+    rows = [["+", None, n, line] for n, line in enumerate(lines, 1)]
+    assert ["".join(text for _, text in row[3]) for row in rm.color_rows(path, rows)] == lines
+
+
 # --- When GitHub is told --------------------------------------------------
 
 
@@ -277,3 +293,16 @@ def test_serve_reuses_a_running_page_and_stop_ends_it(world, capsys):
         assert first == second
     finally:
         assert rm.call_running(world.map_path, "stop", "POST")
+
+
+def test_a_restarted_page_keeps_its_link(world, capsys):
+    world.review()
+    for _ in range(2):
+        try:
+            rm.serve(world.map_path, str(world.repo), False)
+        finally:
+            assert rm.call_running(world.map_path, "stop", "POST")
+            while rm.call_running(world.map_path, "ping", "GET"):
+                pass
+    first, second = capsys.readouterr().out.split()
+    assert first == second

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.10"
-# dependencies = []
+# dependencies = ["pygments"]
 # ///
 """Serve a pull request as a map whose boxes open to the diff behind them.
 
@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -51,6 +52,13 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+try:
+    import pygments.lexers
+    import pygments.util
+    from pygments.token import Comment, Generic, Keyword, Name, Number, Operator, String
+except ImportError:  # Diffs are shown without colors.
+    pygments = None
 
 TITLE_LIMIT = 70
 NOTE_LIMIT = 180
@@ -111,6 +119,75 @@ def read_diff(repo: str, base: str, head: str) -> dict[str, list[list]]:
         )
         files[paths[-1]] = parse_rows(diff)
     return files
+
+
+# --- Syntax colors --------------------------------------------------------
+
+# Lexers for file types that Pygments does not know by name.
+LEXERS = {".qmd": "markdown", ".rmd": "markdown"}
+# Coloring a longer file takes long enough to notice.
+COLOR_LIMIT = 1_000_000
+
+
+def color_class(token) -> str:
+    """The page's class for a token, or "" for plain text."""
+    for kinds, name in (
+        ((Comment.Preproc, Comment.PreprocFile), "keyword"),
+        ((Comment,), "comment"),
+        ((String,), "string"),
+        ((Number, Keyword.Constant), "number"),
+        ((Keyword, Operator.Word, Generic.Heading, Generic.Subheading), "keyword"),
+        ((Name.Function, Name.Class, Name.Decorator), "function"),
+        ((Name.Builtin, Name.Tag, Name.Attribute), "builtin"),
+    ):
+        if any(token in kind for kind in kinds):
+            return name
+    return ""
+
+
+def color_lines(path: str, lines: list[str]) -> list[list[list[str]]] | None:
+    """Each line as [class, text] parts, or None when it can't be colored."""
+    text = "\n".join(lines)
+    if pygments is None or len(text) > COLOR_LIMIT:
+        return None
+    options = {"stripnl": False, "ensurenl": False}
+    try:
+        if name := LEXERS.get(Path(path).suffix.lower()):
+            lexer = pygments.lexers.get_lexer_by_name(name, **options)
+        else:
+            lexer = pygments.lexers.get_lexer_for_filename(path, text, **options)
+    except pygments.util.ClassNotFound:
+        return None
+    colored: list[list[list[str]]] = [[]]
+    for token, value in lexer.get_tokens(text):
+        name = color_class(token)
+        for i, part in enumerate(value.split("\n")):
+            if i:
+                colored.append([])
+            if part and colored[-1] and colored[-1][-1][0] == name:
+                colored[-1][-1][1] += part
+            elif part:
+                colored[-1].append([name, part])
+    # A lexer may normalize odd characters, and the diff must show the real text.
+    if ["".join(part for _, part in line) for line in colored] != lines:
+        return None
+    return colored
+
+
+def color_rows(path: str, rows: list[list]) -> list[list]:
+    """``rows`` with their text as [class, text] parts.
+
+    Each version of the file is colored whole, so a string or comment that
+    starts above a change is still recognized in it.
+    """
+    result = [[*row[:3], [["", row[3]]]] for row in rows]
+    for column, kinds in ((1, "-"), (2, "+ ")):
+        side = [i for i, row in enumerate(rows) if row[column]]
+        colored = color_lines(path, [rows[i][3] for i in side])
+        for i, parts in zip(side, colored or []):
+            if rows[i][0] in kinds:
+                result[i][3] = parts
+    return result
 
 
 # --- Map ------------------------------------------------------------------
@@ -448,7 +525,7 @@ def make_server(review: Review, token: str, port: int = 0) -> ThreadingHTTPServe
                 self.answer(review.page)
             elif url.path == "/api/file":
                 path = urllib.parse.parse_qs(url.query).get("path", [""])[0]
-                self.answer(lambda: review.files[path])
+                self.answer(lambda: color_rows(path, review.files[path]))
             elif url.path == "/api/ping":
                 self.answer(lambda: "ok")
             else:
@@ -464,7 +541,8 @@ def make_server(review: Review, token: str, port: int = 0) -> ThreadingHTTPServe
                 self.answer(tick)
             elif self.path == "/api/stop":
                 def stop() -> str:
-                    threading.Thread(target=self.server.shutdown).start()
+                    # After a moment, so that this answer is sent first.
+                    threading.Timer(0.2, self.server.shutdown).start()
                     return "ok"
 
                 self.answer(stop)
@@ -479,9 +557,16 @@ def make_server(review: Review, token: str, port: int = 0) -> ThreadingHTTPServe
 
 def run_server(map_path: Path, repo: str) -> None:
     """The background process: serve until stopped or idle."""
-    token = secrets.token_urlsafe(24)
-    server = make_server(Review(map_path, repo), token)
+    review = Review(map_path, repo)
     record = map_path.with_suffix(".server.json")
+    # The last page's address is used again, so that a tab left open still works.
+    try:
+        last = json.loads(record.read_text())
+        token = last["token"]
+        server = make_server(review, token, urllib.parse.urlsplit(last["address"]).port)
+    except (OSError, ValueError, KeyError):
+        token = secrets.token_urlsafe(24)
+        server = make_server(review, token)
     address = f"http://127.0.0.1:{server.server_address[1]}"
     descriptor = os.open(record, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w") as file:
@@ -493,10 +578,8 @@ def run_server(map_path: Path, repo: str) -> None:
         server.shutdown()
 
     threading.Thread(target=watch, daemon=True).start()
-    try:
-        server.serve_forever()
-    finally:
-        record.unlink(missing_ok=True)
+    server.serve_forever()
+    server.server_close()
 
 
 def call_running(map_path: Path, action: str, method: str) -> dict | None:
@@ -506,8 +589,9 @@ def call_running(map_path: Path, action: str, method: str) -> dict | None:
         request = urllib.request.Request(
             f"{record['address']}/api/{action}", method=method, headers={"X-Review-Token": record["token"]}
         )
-        urllib.request.urlopen(request, timeout=5).read()
-    except (OSError, ValueError, KeyError):
+        if json.loads(urllib.request.urlopen(request, timeout=5).read()) != "ok":
+            return None
+    except (OSError, http.client.HTTPException, ValueError, KeyError):
         return None
     return record
 
@@ -516,7 +600,6 @@ def serve(map_path: Path, repo: str, open_browser: bool) -> None:
     Review(map_path, repo)  # Reports a bad map here rather than in the background.
     record = call_running(map_path, "ping", "GET")
     if record is None:
-        map_path.with_suffix(".server.json").unlink(missing_ok=True)
         with map_path.with_suffix(".server.log").open("w") as log:
             process = subprocess.Popen(
                 [sys.executable, __file__, "_run", str(map_path), "--repo", repo],

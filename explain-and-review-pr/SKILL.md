@@ -267,10 +267,10 @@ code.
 Then check it, and fix what it reports:
 
 ```
-python3 <this skill's folder>/scripts/review_map.py check <map> --repo <workspace path>
+uv run --script <this skill's folder>/scripts/review_map.py check <map> --repo <workspace path>
 ```
 
-It fails when a changed file is not on the map or a ref has no changes. It also lists changed lines
+(`python3` runs it too, without syntax colors when Pygments is not installed.) It fails when a changed file is not on the map or a ref has no changes. It also lists changed lines
 that no box covers. Widen a ref or add a box for the ones that matter; the page shows the
 rest under "Other changes".
 
@@ -295,7 +295,8 @@ When the reader asks about a box, answer in about 150 words or fewer, and give i
 retell the whole chunk. Add a diagram only when the question is about how parts interact.
 
 To correct the map, edit the file, run `check`, and ask the reader to reload the page. Ticks stay on
-sections whose lines did not change. If the page has stopped, run `serve` again.
+sections whose lines did not change. If the page has stopped, run `serve` again; its
+link stays the same.
 
 When the reader leaves this stop, run `status` and record in the notes which boxes have sections left.
 Run `stop` in Phase 11, or when the reader says that they are done.
