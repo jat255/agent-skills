@@ -7,15 +7,22 @@
 <style>
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#ffffff, #16181c);
+  --canvas: light-dark(#eef1f4, #101215);
+  --bg: light-dark(#ffffff, #1a1d22);
   --text: light-dark(#1f2328, #e3e6ea);
   --quiet: light-dark(#59636e, #9aa4af);
-  --line: light-dark(#d1d9e0, #3a4048);
-  --hover: light-dark(#f3f5f7, #22262b);
+  --line: light-dark(#d1d9e0, #353b43);
+  --wire: light-dark(#afb8c1, #4d555f);
+  --hover: light-dark(#f0f3f6, #262b32);
   --accent: light-dark(#0969da, #6cb0ff);
+  --on-accent: light-dark(#ffffff, #0b1a2b);
+  --tint: light-dark(#e6f0fc, #1b2c42);
   --added: light-dark(#dafbe1, #17351f);
   --removed: light-dark(#ffebe9, #43201f);
+  --added-number: light-dark(#b9f0c5, #1f4a2b);
+  --removed-number: light-dark(#ffd3cf, #5c2a28);
   --problem: light-dark(#a40e26, #ff9a93);
+  --problem-tint: light-dark(#fff0ee, #371c1c);
   --comment: light-dark(#59636e, #a3adb8);
   --keyword: light-dark(#b31d28, #ff9a93);
   --string: light-dark(#0a3069, #a5d6ff);
@@ -26,25 +33,43 @@
 * { box-sizing: border-box; }
 body {
   margin: 0; height: 100vh; display: flex; flex-direction: column;
-  background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif;
+  background: var(--canvas); color: var(--text); font: 14px/1.45 system-ui, sans-serif;
 }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
-a, .link { color: var(--accent); }
-.link { text-decoration: underline; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
-input[type=checkbox] { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+input[type=checkbox] { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); flex: none; cursor: pointer; }
 code, pre { font-family: ui-monospace, monospace; font-size: 12px; }
 .quiet { color: var(--quiet); }
+.button {
+  display: inline-block; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--text); font-size: 13px; line-height: 18px; text-decoration: none; white-space: nowrap;
+}
+.button:hover { background: var(--hover); }
+.button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.button.main:hover { filter: brightness(0.92); }
+[hidden] { display: none !important; }
+.bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.bar > div { height: 100%; background: var(--accent); transition: width 0.2s; }
+@media (prefers-reduced-motion: reduce) { .bar > div { transition: none; } }
 
-header { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; gap: 4px 16px; flex-wrap: wrap; align-items: baseline; }
-h1 { font-size: 16px; margin: 0; flex: 1 1 300px; }
-#problem { color: var(--problem); padding: 8px 16px; border-bottom: 1px solid var(--line); white-space: pre-line; }
+header {
+  padding: 12px 20px; background: var(--bg); border-bottom: 1px solid var(--line);
+  display: flex; gap: 8px 24px; flex-wrap: wrap; align-items: center;
+}
+h1 { font-size: 18px; line-height: 1.3; margin: 0; flex: 1 1 300px; }
+h1 a { color: inherit; text-decoration: none; }
+h1 a:hover { text-decoration: underline; }
+#overall { width: 180px; }
+#progress { display: block; margin-bottom: 5px; font-size: 13px; }
+#problem {
+  color: var(--problem); background: var(--problem-tint); padding: 10px 20px;
+  border-bottom: 1px solid var(--line); white-space: pre-line;
+}
 #problem:empty { display: none; }
 
 main { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-#map { overflow: auto; padding: 16px; }
-#diff { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-#diff[hidden] { display: none; }
+#map { overflow: auto; padding: 20px; }
+#diff { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 main.split { grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr); }
 main.split #diff { border-top: 1px solid var(--line); }
 @media (min-width: 1100px) {
@@ -55,36 +80,63 @@ main.split #diff { border-top: 1px solid var(--line); }
 /* The map: each list sits to the right of the box it belongs to. */
 #map ul { list-style: none; margin: 0; padding: 0; }
 .branch { display: flex; align-items: flex-start; width: max-content; }
-.branch > ul { margin-left: 16px; }
-.branch > ul > li { position: relative; padding: 0 0 8px 16px; }
-.branch > ul > li::before { content: ""; position: absolute; left: 0; top: 18px; width: 16px; border-top: 1px solid var(--line); }
-.branch > ul > li::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--line); }
-.branch > ul > li:first-child::after { top: 18px; }
-.branch > ul > li:last-child::after { bottom: auto; height: 18px; }
-.branch > ul > li:only-child::after { display: none; }
-.branch.root > ul { margin-left: 0; }
-.root-box { padding: 8px 0; width: 64px; font-weight: 600; }
-.box { width: 270px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-.box.open { border-color: var(--accent); }
+#map .branch > ul { margin-left: 14px; }
+.branch > ul > li { position: relative; padding: 0 0 10px 16px; }
+/* A curve into this box, then a line on to the boxes below it. */
+.branch > ul > li::before {
+  content: ""; position: absolute; left: 0; top: 0; width: 16px; height: 20px;
+  border: solid var(--wire); border-width: 0 0 2px 2px; border-bottom-left-radius: 10px;
+}
+.branch > ul > li:first-child::before { left: -14px; width: 30px; border-left: 0; border-radius: 0; }
+.branch > ul > li:not(:last-child)::after {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 2px solid var(--wire);
+}
+.branch > ul > li:first-child:not(:last-child)::after { top: 19px; }
+/* The path to the open box, drawn over the other lines. */
+.branch > ul > li.above::after { border-color: var(--accent); z-index: 1; }
+.branch > ul > li.on::before { border-color: var(--accent); z-index: 1; }
+.branch > ul > li.reach:first-child::before { border-color: var(--accent); z-index: 1; }
+.root-box {
+  margin-top: 4px; padding: 6px 12px; border-radius: 6px; font-weight: 600; line-height: 20px;
+  background: var(--accent); color: var(--on-accent); white-space: nowrap;
+}
+.box {
+  width: 264px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+}
+.box:hover { border-color: var(--wire); }
+.box.open { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .top { display: flex; gap: 8px; }
 .top button { flex: 1; min-width: 0; }
 .top button:hover .name { text-decoration: underline; }
 .name { font-weight: 600; }
+.done:not(.open) { background: none; }
 .done .name { font-weight: 400; color: var(--quiet); }
-.count { white-space: nowrap; }
-.note { margin: 2px 0 0 24px; }
-.decision { margin: 6px 0 0 24px; }
-.sections { margin: 8px 0 0 !important; }
-.sections li { display: flex; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.count { white-space: nowrap; font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.skim { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 12px; line-height: 18px; align-self: flex-start; }
+.note { margin: 4px 0 0 24px; font-size: 13px; }
+.box > .bar { margin: 10px 0 0 24px; }
+.decision { margin: 10px 0 0 24px; padding: 6px 10px; border-radius: 6px; background: var(--tint); font-size: 13px; }
+.sections { margin: 10px -6px 0 !important; border-top: 1px solid var(--line); padding-top: 6px !important; }
+.sections li { display: flex; gap: 8px; padding: 4px 6px; border-radius: 6px; }
+.sections li:hover { background: var(--hover); }
+.sections li.current { background: var(--tint); }
 .sections button { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.sections button:hover { text-decoration: underline; }
-.sections button[aria-current=true] { color: var(--accent); }
+.sections .seen code { color: var(--quiet); }
 
-.diff-head { padding: 10px 16px; border-bottom: 1px solid var(--line); }
-.row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+.diff-head { padding: 12px 20px; border-bottom: 1px solid var(--line); display: grid; gap: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+h2 { font: 600 13px/1.4 ui-monospace, monospace; margin: 0; flex: 1 1 320px; overflow-wrap: anywhere; }
 h2:focus { outline: none; }
-h2 { font: 600 13px/1.4 ui-monospace, monospace; margin: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
-.diff-head label { display: inline-flex; gap: 6px; font-weight: 600; }
+h2 .folder { font-weight: 400; color: var(--quiet); }
+h2 .file { display: inline-block; }
+.plus { color: var(--builtin); }
+.minus { color: var(--keyword); }
+.changes { font: 12px ui-monospace, monospace; margin-right: 8px; }
+.diff-head label { display: inline-flex; gap: 8px; font-weight: 600; cursor: pointer; }
+#file-progress { flex: 1; margin-left: 8px; font-size: 13px; }
+#others { font-size: 12px; }
+#others .button { font: 12px/16px ui-monospace, monospace; padding: 2px 8px; }
+#others .seen { color: var(--quiet); background: var(--hover); }
 #rows { overflow: auto; flex: 1; }
 table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 td { padding: 0 8px; vertical-align: top; font: 12px/1.6 ui-monospace, monospace; }
@@ -92,6 +144,8 @@ td.n { width: 48px; text-align: right; color: var(--quiet); user-select: none; p
 td.text { white-space: pre-wrap; overflow-wrap: anywhere; }
 tr.add { background: var(--added); }
 tr.del { background: var(--removed); }
+tr.add td.n { background: var(--added-number); color: var(--text); }
+tr.del td.n { background: var(--removed-number); color: var(--text); }
 tr.in td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .comment { color: var(--comment); }
 .keyword { color: var(--keyword); }
@@ -99,16 +153,19 @@ tr.in td:first-child { box-shadow: inset 3px 0 var(--accent); }
 .number { color: var(--number); }
 .function { color: var(--function); }
 .builtin { color: var(--builtin); }
-tr.gap td { padding: 0; }
-tr.gap button { width: 100%; padding: 4px 16px; color: var(--accent); font: 12px/1.6 system-ui, sans-serif; }
-tr.gap button:hover { background: var(--hover); }
-.empty { padding: 16px; }
+tr.gap td { padding: 0; background: var(--canvas); }
+tr.gap button { width: 100%; padding: 5px 20px; color: var(--quiet); font: 12px/1.6 system-ui, sans-serif; }
+tr.gap button:hover { background: var(--tint); color: var(--text); }
+.empty { padding: 20px; }
 </style>
 </head>
 <body>
 <header>
   <h1 id="title"></h1>
-  <span id="progress" class="quiet" role="status"></span>
+  <div id="overall">
+    <span id="progress" class="quiet" role="status"></span>
+    <div class="bar"><div></div></div>
+  </div>
 </header>
 <div id="problem" role="alert"></div>
 <main>
@@ -117,16 +174,17 @@ tr.gap button:hover { background: var(--hover); }
     <div class="diff-head">
       <div class="row">
         <h2 id="path" tabindex="-1"></h2>
-        <button id="scope" class="link"></button>
-        <a id="github" target="_blank" rel="noopener">Open on GitHub</a>
-        <button id="close" class="link">Close</button>
+        <span class="changes"><span id="added" class="plus"></span> <span id="removed" class="minus"></span></span>
+        <button id="scope" class="button"></button>
+        <a id="github" class="button" target="_blank" rel="noopener">Open on GitHub</a>
+        <button id="close" class="button">Close</button>
       </div>
-      <div class="row" style="margin-top: 6px">
+      <div class="row">
         <label><input type="checkbox" id="viewed"> <span id="viewed-label"></span></label>
         <span id="file-progress" class="quiet"></span>
-        <button id="next" class="link">Next section</button>
+        <button id="next" class="button main">Next section</button>
       </div>
-      <div id="others" class="row" style="margin-top: 6px"></div>
+      <div id="others" class="row"></div>
     </div>
     <div id="rows"></div>
   </section>
@@ -220,6 +278,21 @@ function toggle(box, siblings) {
 const fileName = (path) => path.split("/").pop();
 const label = (ref) => (ref.label ? `${fileName(ref.path)}:${ref.label}` : fileName(ref.path));
 
+function bar(done, total) {
+  const fill = el("div");
+  fill.style.width = `${(100 * done) / total}%`;
+  return el("div", { className: "bar" }, fill);
+}
+
+// A box's children, with the lines that lead to the open one marked.
+function drawChildren(boxes) {
+  const at = boxes.findIndex((box) => open.has(box.id));
+  return el("ul", {}, ...boxes.map((box, i) => {
+    const names = [i === at && "on", i < at && "above", at >= 0 && "reach"].filter(Boolean);
+    return el("li", { className: names.join(" ") }, drawBox(box, boxes));
+  }));
+}
+
 function drawBox(box, siblings) {
   const keys = sectionsIn(box);
   const done = countDone(keys);
@@ -232,8 +305,10 @@ function drawBox(box, siblings) {
   button.addEventListener("click", () => toggle(box, siblings));
   card.append(el("div", { className: "top" },
     tickbox(keys, `Viewed: ${box.title}`), button,
+    box.skim ? el("span", { className: "skim quiet" }, "Skim") : null,
     el("span", { className: "quiet count", title: "Sections viewed" }, `${done}/${keys.length}`)));
-  if (box.note) card.append(el("p", { className: "note quiet" }, box.note + (box.skim ? " Skim this one." : "")));
+  if (box.note) card.append(el("p", { className: "note quiet" }, box.note));
+  if (done && done < keys.length) card.append(bar(done, keys.length));
   if (isOpen) {
     for (const name of box.decisions) {
       card.append(el("p", { className: "decision" }, el("strong", {}, `${name} `), data.decisions[name]));
@@ -244,14 +319,15 @@ function drawBox(box, siblings) {
         const show = el("button", { title: ref.path, "aria-current": key === current }, el("code", {}, label(ref)));
         show.dataset.focus = `section ${key}`;
         show.addEventListener("click", () => showDiff(key));
-        return el("li", {}, tickbox([key], `Viewed: ${label(ref)}, ${box.title}`), show);
+        const names = [key === current && "current", ticked.has(key) && "seen"].filter(Boolean);
+        return el("li", { className: names.join(" ") }, tickbox([key], `Viewed: ${label(ref)}, ${box.title}`), show);
       })));
     }
   }
   const branch = el("div", { className: "branch" }, card);
   branch.dataset.box = box.id;
   if (isOpen && box.boxes.length) {
-    branch.append(el("ul", {}, ...box.boxes.map((child) => el("li", {}, drawBox(child, box.boxes)))));
+    branch.append(drawChildren(box.boxes));
   }
   return branch;
 }
@@ -261,9 +337,10 @@ function drawMap() {
   const files = Object.keys(data.files);
   const viewed = files.filter((path) => sectionsOf(path).every((key) => ticked.has(key))).length;
   $("progress").textContent = `${viewed} of ${files.length} files viewed`;
+  document.querySelector("#overall .bar > div").style.width = `${(100 * viewed) / files.length}%`;
   const root = el("div", { className: "branch root" },
     el("div", { className: "root-box" }, `PR ${data.number}`),
-    el("ul", {}, ...data.boxes.map((box) => el("li", {}, drawBox(box, data.boxes)))));
+    drawChildren(data.boxes));
   const { scrollTop, scrollLeft } = $("map");
   $("map").replaceChildren(root);
   $("map").scrollTo(scrollLeft, scrollTop);
@@ -278,7 +355,12 @@ function drawDiffHead() {
   const ref = data.refs[current];
   const keys = sectionsOf(ref.path);
   const others = keys.filter((key) => key !== current);
-  $("path").textContent = ref.path;
+  const name = fileName(ref.path);
+  $("path").replaceChildren(
+    el("span", { className: "folder" }, ref.path.slice(0, ref.path.length - name.length)),
+    el("span", { className: "file" }, name));
+  $("added").textContent = `+${data.files[ref.path].added}`;
+  $("removed").textContent = `\u2212${data.files[ref.path].removed}`;
   $("github").href = data.files[ref.path].url;
   $("viewed").checked = ticked.has(current);
   $("viewed-label").textContent = ref.label ? `Viewed lines ${ref.label}` : "Viewed file";
@@ -289,11 +371,14 @@ function drawDiffHead() {
   $("next").hidden = !nextSection();
   $("others").replaceChildren(...(others.length ? [el("span", { className: "quiet" }, "Also in this file:")] : []),
     ...others.map((key) => {
-      const name = data.refs[key].label || "whole file";
-      const button = el("button", { className: "link", title: boxOf.get(key).title }, name);
+      const lines = data.refs[key].label || "whole file";
+      const seen = ticked.has(key);
+      const button = el("button", { className: `button${seen ? " seen" : ""}`, title: boxOf.get(key).title },
+        seen ? `${lines} viewed` : lines);
       button.addEventListener("click", () => showDiff(key));
-      return el("span", {}, button, ticked.has(key) ? " (viewed)" : "");
+      return button;
     }));
+  $("others").hidden = !others.length;
 }
 
 function nextSection() {
