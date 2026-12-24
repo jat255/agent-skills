@@ -12,4 +12,5 @@ for s in */; do ln -s "$PWD/${s%/}" ~/.agents/skills/"${s%/}"; done
 
 `~/.claude/skills/<name>` links to `~/.agents/skills/<name>`.
 
-`create-pr` and `tend-pr` read files in `review-pr/references/`, so install all three together.
+`create-pr` and `tend-pr` read files in `review-pr/references/`, and `explain-and-review-pr` follows
+the phases in `review-pr/SKILL.md`, so install all four together.

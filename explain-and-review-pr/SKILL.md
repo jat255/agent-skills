@@ -1,8 +1,55 @@
-# Guided Walkthrough
+---
+name: explain-and-review-pr
+description: |
+  Walk through a pull request step by step, design first, then review it: a map of the change, its
+  design decisions, the code in chunks, and the findings, with a pause after each. Use when asked to
+  explain and review a PR, to be walked through or guided through a PR, or to understand or get up to
+  speed on a large or unfamiliar PR before judging it, given a number, a GitHub URL, or nothing when
+  the current branch has one. For a review in one report, use review-pr.
+compatibility: claude-code cursor codex gemini-cli opencode
+allowed-tools:
+  - Bash(git:*)
+  - Bash(gh:*)
+  - Bash(make:*)
+  - Read
+  - Glob
+  - Grep
+  - mcp__t3-code__t3_worktree_status
+  - mcp__t3-code__t3_worktree_handoff
+  - mcp__t3-code__link_pull_request
+  - mcp__t3-code__html_preview
+  - mcp__t3-code__html_render
+---
 
-How `review-pr` presents a large pull request. The reader judges the design first and reads
-implementation afterwards. The unit of the walkthrough is the **decision**, and code appears as
-evidence for one.
+# Explain and Review PR
+
+Walk the reader through a pull request, then give them the review. The reader judges the design first
+and reads implementation afterwards. The unit of the walkthrough is the **decision**, and code appears
+as evidence for one.
+
+## Built on review-pr
+
+The review itself is the one in the `review-pr` skill, installed as a sibling of this one. Read
+`review-pr/SKILL.md` in full now and follow its phases, arguments, and safety rules. Paths that it
+gives as `references/...` are in `review-pr/references/`. This file changes how the result reaches the
+reader, and it wins where the two differ.
+
+### Changes to the phases
+
+| `review-pr` phase | In this skill |
+| --- | --- |
+| 2, T3 handoff | Name `explain-and-review-pr` as the skill in the `continuationPrompt`. |
+| 4, Explain the change | Stops 1 to 3 replace it. They use its "File-by-file breakdown" and "Tone" sections. |
+| 5 and 6, Checks and demonstration | Ask every question from them before stop 1. Keep the results for stop 4. |
+| 7, Review passes | Start them before stop 1. Keep the findings for stop 4. |
+| 8, Read it yourself | Finish it before stop 4. |
+| 9, Present findings | Use the form under "Stop 4: Findings". |
+| 10, someone else's pull request | First draft a comment for each questioned or rejected decision, as a question about the choice and its alternative. |
+| 10, your own pull request | First list each questioned or rejected decision, to settle before the line-level fixes. |
+
+---
+
+## The stops
 
 There are four stops: Map, Decisions, Chunks, Findings. **Each stop is one message that ends your
 turn.** Stops 1 and 2 each fit on about one screen (roughly 350 words plus a diagram). When one runs
@@ -15,21 +62,20 @@ Items have short IDs so that the reader can quote one and answer it alone: decis
 chunks `C1`, parked questions `P1`. Number them once and keep the numbers for the whole
 walkthrough. Write each item so that it makes sense when quoted without its neighbours.
 
-The "Tone" rules in `SKILL.md` Phase 4 apply to every stop.
+The "Tone" rules in `review-pr` Phase 4 apply to every stop.
 
 ---
 
 ## Before stop 1
 
 1. **Settle the slow phases.** Phases 5 and 6 can each need an answer from the user (run the checks
-   locally, run a costly demonstration). Ask everything in one message now, with the mode
-   announcement. Here "next" means skip what you asked about, and list it under "Not covered". When
-   nothing needs an answer, put the mode announcement at the top of stop 1.
+   locally, run a costly demonstration). Ask everything in one message now. Here "next" means skip
+   what you asked about, and list it under "Not covered". When nothing needs an answer, go straight
+   to stop 1.
 2. **Start the review passes.** Where the harness has background subagents, start the Phase 5 checks,
    the Phase 6 demonstration, and the Phase 7 passes now, so that they run while the reader reads.
-   Otherwise run them before stop 4 or before a full report, whichever comes first. When background
-   work finishes between stops, verify its findings, add them to the notes file, and keep waiting for
-   the reader. The next stop opens when they reply.
+   Otherwise run them before stop 4 or before a full report, whichever comes first. See
+   "When background work finishes".
 3. **Read the change yourself,** far enough to draw the map and defend every decision. Read the
    functional code in full. The description is a claim to check against it. Number the chunks now, in
    dependency order, so that parked questions can name them.
@@ -38,10 +84,21 @@ The "Tone" rules in `SKILL.md` Phase 4 apply to every stop.
    every stop. When earlier turns are no longer in view, read it and this file again. Record:
    - the pull request's URL, whose it is, its head SHA from Phase 1, and the SHA under review;
    - the workspace path and who created it (you, T3, or already there), and any base worktree;
-   - the mode, the current stop, and the user's answers about checks and demonstrations;
+   - the current stop, and the user's answers about checks and demonstrations;
    - each decision with the reader's mark, and their concerns in their own words;
    - parked questions with their chunk, and the chunks opened;
    - check and demonstration results, and findings waiting for stop 4.
+
+### When background work finishes
+
+A result can arrive while the reader is still on a stop. Verify its findings, add them to the notes
+file, and make this line the whole message:
+
+```
+<Pass> pass done, findings saved for stop 4: <n>. Still running: <passes, or "none">.<when one is a correction: " One corrects the map (or D2); the next stop opens with it.">
+```
+
+The reader still has the last stop's message, so the next stop opens when they reply to that.
 
 ### Corrections
 
@@ -54,8 +111,6 @@ sentences.
 ## Stop 1: Map
 
 ```
-<Only when there was no earlier message: the mode announcement, in one line.>
-
 **Stop 1 of 4: Map** · PR #<number>, <title>, by <author>
 
 <The problem, in two or three sentences: what a user or caller hit before this change.>
@@ -65,20 +120,19 @@ sentences.
 **<Subsystem>** (<n>% of functional lines): <its role, in one line>
 [three to six of these, in the order that data or control passes through them]
 
+**Hardest part:** <the subsystem to read most carefully, and why, in one or two sentences>
+
 <Only when something affects whether to review now (draft, conflicts, failing CI): one line.>
 
 Notes: <path of the notes file>
 
-Before we go on: where do you expect the hard part to be? (or "next")
+"next" for the decisions<on the reader's own pull request: , or "findings" to skip the walkthrough>.
 ```
 
 A subsystem is a part with its own responsibility. It can be several files, or one section of a
 large file. Name it by what it does, and keep file paths and line numbers for later stops. Name any
 subsystem that existing users reach even when they never use the new feature, because a mistake there
 costs the most. A mechanical change can have one or two subsystems.
-
-When the reader answers the question, open stop 2 with one or two sentences that compare their
-expectation with what the code shows.
 
 ---
 
@@ -152,7 +206,7 @@ Then open one chunk per turn, only those the reader picks:
 2. **A flow or sequence diagram,** when three or more parts interact.
 3. **One path traced end to end:** a real input, followed through the functions it reaches to the
    result, with a line reference at each step.
-4. **The rest of its files,** using the "File-by-file breakdown" rules in `SKILL.md` Phase 4: one
+4. **The rest of its files,** using the "File-by-file breakdown" rules in `review-pr` Phase 4: one
    line for each change that the path did not already show.
 5. **Its parked questions,** answered in full and quoted by ID.
 
@@ -172,11 +226,28 @@ Ask for the reader's view in a message of its own, so that the findings do not s
 Before I show the findings, what is your main concern with this change? (or "next")
 ```
 
-Skip this message when the reader has already said what is wrong with the design.
+Skip this message when the reader has already said what is wrong with the design, or asked for the
+findings before stop 2.
 
-The next turn is the Phase 9 report in its guided form. Put design-level findings first, including
-each decision that the reader questioned. When the reader named a concern, say whether the findings
-support it.
+The next turn is the Phase 9 report. The reader has already seen the explanation, so replace "What
+this PR does" and "File by file" with one section:
+
+```
+### Decisions
+
+| ID | Decision | Reason | Your mark |
+|----|----------|--------|-----------|
+| D1 | <the choice> | stated / stated, contradicted by the code / inferred | agree / question / reject / not marked |
+
+[Parked questions still open, one line each. Offer the full file-by-file breakdown on request.]
+```
+
+Leave this section out when the reader never saw stop 2.
+
+Under "Findings", put a **Design** group before CRITICAL: each decision the reader questioned or
+rejected, and each finding about structure, ownership, or public surface, with its severity. The
+rest keep the Phase 9 shape. List the chunks that were not opened under "Not covered". When the
+reader named a concern, open the report with it and say whether the findings support it.
 
 ---
 
@@ -189,7 +260,7 @@ answer in one line and park the rest:
 <One-line answer.> Parked as P2, for C3 (<name>).
 ```
 
-End that message with `"next" for <the next stop>.` and leave out the stop's own question, which the
+End that message with `"next" for <the next stop>.` and leave out the rest of the stop, which the
 reader has already seen. The headings of stops 2 and 3 show the parked count.
 
 Answer in full straight away in two cases:
