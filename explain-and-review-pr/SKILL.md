@@ -19,6 +19,8 @@ allowed-tools:
   - mcp__t3-code__link_pull_request
   - mcp__t3-code__html_preview
   - mcp__t3-code__html_render
+  - mcp__t3-code__send_to_user
+  - AskUserQuestion
 ---
 
 # Explain and Review PR
@@ -51,8 +53,8 @@ reader, and it wins where the two differ.
 
 ## The stops
 
-There are four stops: Map, Decisions, Chunks, Findings. **Each stop is one message that ends your
-turn.** Stop 1 fits on about one screen (roughly 350 words plus a diagram), and stop 2 takes at most
+There are four stops: Map, Decisions, Chunks, Findings. **Each stop is one message, then a wait for the
+reader** (see "Asking for the next step"). Stop 1 fits on about one screen (roughly 350 words plus a diagram), and stop 2 takes at most
 500 words. When one runs longer, cut detail; the chunks at stop 3 have room for it.
 
 Every question to the reader is optional. "next" always moves to the next stop, and an unanswered
@@ -63,6 +65,31 @@ chunks `C1`, parked questions `P1`. Number them once and keep the numbers for th
 walkthrough. Write each item so that it makes sense when quoted without its neighbours.
 
 The "Tone" rules in `review-pr` Phase 4 apply to every stop.
+
+### Asking for the next step
+
+When the harness has a question tool (`AskUserQuestion` in Claude Code), end stops 1 to 3 and each
+opened chunk with it:
+
+1. Send the stop's text, without its last line (the one that offers "next"). In T3 Code, send it with
+   `send_to_user`, because text before a tool call can be cut to one line. That tool takes 4,000
+   characters a message, so split a longer stop at a heading.
+2. Ask one question with the options below. The question names the pull request and the stop, because
+   the reader may see only the question.
+
+| After | Question | Options, in this order |
+| --- | --- | --- |
+| Stop 1 | What next for PR #<number>? | "Decisions"; "Findings" (skip the walkthrough); "Full report" |
+| Stop 2 | How do D1 to D<n> look? | "Agree with all" (mark each one agree, go to stop 3); "Next" (leave them not marked, go to stop 3); "Findings" |
+| Stop 3 menu, and each chunk | Which chunk next? | Up to three unopened chunks, the ones to read first; "Findings" |
+
+The reader can type an answer in place of an option, such as "question D3, reject D5" or a question about
+the code. Treat it as a normal reply: mark, park, or answer it, then ask again with the options that
+still apply. Background results that arrive while the question is open wait for the answer, and go in
+the notes file then.
+
+Without a question tool, keep the last line of the stop's template and end your turn. Stop 4 asks for
+the reader's concern in plain text in every harness, because options would suggest an answer.
 
 ---
 
@@ -91,7 +118,7 @@ The "Tone" rules in `review-pr` Phase 4 apply to every stop.
 
 ### When background work finishes
 
-A result can arrive while the reader is still on a stop. Verify its findings, add them to the notes
+A result can start a new turn while the reader is still on a stop. Verify its findings, add them to the notes
 file, and make this line the whole message:
 
 ```
