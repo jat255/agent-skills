@@ -164,13 +164,13 @@ def test_changes_in_no_box_are_offered_so_a_file_is_not_viewed_early(world):
 
 
 def test_every_problem_in_a_map_is_reported_at_once(world):
-    world.spec["boxes"][0]["boxes"][0]["refs"] = ["a.py:1-3", "nope.py", "a.py:900", {"at": "a.py:10"}]
+    world.spec["boxes"][0]["boxes"][0]["refs"] = ["a.py:1-3", "nope.py", "a.py:900", {"at": "a.py:10", "name": "n" * 40}]
     world.spec["boxes"][0]["decisions"] = ["D9"]
     world.spec["boxes"][1]["refs"].remove("b.md")
     with pytest.raises(rm.MapError) as error:
         world.review()
     text = str(error.value)
-    for part in ("a.py:1-3", "nope.py", "a.py:900", "D9", "b.md: not on the map", "a.py:10: about must have"):
+    for part in ("a.py:1-3", "nope.py", "a.py:900", "D9", "b.md: not on the map", "a.py:10: about must have", "the name has 40"):
         assert part in text
 
 

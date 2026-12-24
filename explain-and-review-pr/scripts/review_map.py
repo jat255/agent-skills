@@ -25,7 +25,7 @@ MAP is a JSON file:
           "decisions": ["D1"],
           "skim": true,
           "refs": [
-            {"at": "src/a.py:10-42", "about": "load(): retries once when the server is busy"},
+            {"at": "src/a.py:10-42", "name": "load()", "about": "Retries once when the server is busy"},
             {"at": "src/a.py:old:7-9", "about": "Removes the old retry loop"},
             {"at": "docs/b.md", "about": "Documents the retry"}
           ],
@@ -35,7 +35,7 @@ MAP is a JSON file:
     }
 
 A ref's `at` is a path (the whole file), `path:first-last` in the new version, or
-`path:old:first-last` for removed lines. Boxes get the IDs C1, C1.1, ... in order.
+`path:old:first-last` for removed lines. Its `name` is optional. Boxes get the IDs C1, C1.1, ... in order.
 """
 
 from __future__ import annotations
@@ -66,6 +66,7 @@ except ImportError:  # Diffs are shown without colors.
 
 TITLE_LIMIT = 70
 NOTE_LIMIT = 180
+NAME_LIMIT = 32
 ABOUT_LIMIT = 60
 IDLE_SECONDS = 12 * 60 * 60
 OTHER = "Other changes"
@@ -255,14 +256,14 @@ def build(spec: dict, files: dict[str, list[list]]) -> dict:
     covered: dict[str, set[int]] = {}
     decisions = spec.get("decisions", {})
 
-    def add(path: str, low: int, high: int, box: str, title: str, about: str = "") -> str:
+    def add(path: str, low: int, high: int, box: str, title: str, name: str = "", about: str = "") -> str:
         rows = files[path]
         text = "\n".join(row[0] + row[3] for row in rows[low : high + 1])
         key = hashlib.sha256("\0".join((path, title, text)).encode()).hexdigest()[:16]
         while key in refs:
             key += "x"
         refs[key] = {
-            "path": path, "low": low, "high": high, "box": box, "about": about,
+            "path": path, "low": low, "high": high, "box": box, "name": name, "about": about,
             "label": section_label(rows, low, high),
         }
         covered.setdefault(path, set()).update(range(low, high + 1))
@@ -284,7 +285,9 @@ def build(spec: dict, files: dict[str, list[list]]) -> dict:
             if not isinstance(entry, dict) or "at" not in entry:
                 problems.append(f'{id}: {entry}: write each ref as {{"at": ..., "about": ...}}')
                 continue
-            ref, about = entry["at"], entry.get("about", "")
+            ref, name, about = entry["at"], entry.get("name", ""), entry.get("about", "")
+            if len(name) > NAME_LIMIT:
+                problems.append(f"{id}: {ref}: the name has {len(name)} characters, more than {NAME_LIMIT}")
             if not about or len(about) > ABOUT_LIMIT:
                 problems.append(f"{id}: {ref}: about must have 1 to {ABOUT_LIMIT} characters, not {len(about)}")
             try:
@@ -296,7 +299,7 @@ def build(spec: dict, files: dict[str, list[list]]) -> dict:
                 problems.append(f"{id}: {ref} is listed twice")
                 continue
             seen.add(section)
-            keys.append(add(*section, id, title, about))
+            keys.append(add(*section, id, title, name, about))
         return {
             "id": id, "title": title, "note": note, "skim": bool(box.get("skim")),
             "decisions": box.get("decisions", []), "refs": keys,

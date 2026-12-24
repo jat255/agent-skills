@@ -117,15 +117,20 @@ main.split #diff { border-top: 1px solid var(--line); }
 .skim { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 12px; line-height: 18px; align-self: flex-start; }
 .note { margin: 4px 0 0 24px; font-size: 13px; }
 .box > .bar { margin: 10px 0 0 24px; }
-.decision { margin: 10px 0 0 24px; padding: 6px 10px; border-radius: 6px; background: var(--tint); font-size: 13px; }
-.sections { margin: 10px -6px 0 !important; border-top: 1px solid var(--line); padding-top: 6px !important; }
-.sections li { display: flex; gap: 8px; padding: 4px 6px; border-radius: 6px; }
-.sections li:hover { background: var(--hover); }
+.decision { margin: 12px 0 0 24px; padding: 8px 10px; border-radius: 6px; background: var(--tint); font-size: 13px; }
+.box:has(> .sections) { width: 320px; }
+.sections { margin: 14px -6px 0 !important; border-top: 1px solid var(--line); padding-top: 4px !important; }
+.sections li { display: flex; gap: 8px; padding: 8px 6px; border-radius: 6px; }
+.sections li:not(.file-name):hover { background: var(--hover); }
+.sections .file-name { padding: 10px 6px 2px 30px; font: 12px/1.4 ui-monospace, monospace; color: var(--quiet); overflow-wrap: anywhere; }
 .sections li.current { background: var(--tint); }
 .sections button { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.about { display: block; font-size: 13px; }
-.sections code { color: var(--quiet); }
-.sections .seen .about { color: var(--quiet); }
+.first { display: flex; gap: 12px; justify-content: space-between; }
+.part { font-weight: 600; }
+.lines { color: var(--quiet); font-size: 12px; line-height: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.about { display: block; margin-top: 2px; font-size: 13px; color: var(--quiet); }
+.sections .seen .first { color: var(--quiet); }
+.sections .seen .part { font-weight: 400; }
 #about { margin: 0; }
 
 .diff-head { padding: 12px 20px; border-bottom: 1px solid var(--line); display: grid; gap: 10px; }
@@ -327,14 +332,21 @@ function drawBox(box, siblings) {
       card.append(el("p", { className: "decision" }, el("strong", {}, `${name} `), data.decisions[name]));
     }
     if (box.refs.length) {
-      card.append(el("ul", { className: "sections" }, ...box.refs.map((key) => {
+      card.append(el("ul", { className: "sections" }, ...box.refs.flatMap((key, i) => {
         const ref = data.refs[key];
+        // Lines go beside the name. A whole file has none, and its name is above.
         const show = el("button", { title: ref.path, "aria-current": key === current },
-          ref.about ? el("span", { className: "about" }, ref.about) : null, el("code", {}, label(ref)));
+          el("span", { className: "first" },
+            el("span", { className: ref.name ? "part" : "" }, ref.name || ref.about || "Change"),
+            el("span", { className: "lines" }, ref.label)),
+          ref.name ? el("span", { className: "about" }, ref.about) : null);
         show.dataset.focus = `section ${key}`;
         show.addEventListener("click", () => showDiff(key));
         const names = [key === current && "current", ticked.has(key) && "seen"].filter(Boolean);
-        return el("li", { className: names.join(" ") }, tickbox([key], `Viewed: ${ref.about || box.title}, ${label(ref)}`), show);
+        const item = el("li", { className: names.join(" ") },
+          tickbox([key], `Viewed: ${ref.name || ref.about || box.title}, ${label(ref)}`), show);
+        const sameFile = i > 0 && data.refs[box.refs[i - 1]].path === ref.path;
+        return sameFile ? [item] : [el("li", { className: "file-name", title: ref.path }, fileName(ref.path)), item];
       })));
     }
   }
@@ -376,7 +388,8 @@ function drawDiffHead() {
   $("added").textContent = `+${data.files[ref.path].added}`;
   $("removed").textContent = `\u2212${data.files[ref.path].removed}`;
   $("github").href = data.files[ref.path].url;
-  $("about").textContent = ref.about;
+  $("about").replaceChildren(...(ref.name ? [el("strong", {}, ref.name), " "] : []),
+    el("span", { className: ref.name ? "quiet" : "" }, ref.about));
   $("about").hidden = !ref.about;
   $("viewed").checked = ticked.has(current);
   $("viewed-label").textContent = ref.label ? `Viewed lines ${ref.label}` : "Viewed file";
@@ -389,7 +402,7 @@ function drawDiffHead() {
     ...others.map((key) => {
       const lines = data.refs[key].label || "whole file";
       const seen = ticked.has(key);
-      const button = el("button", { className: `button${seen ? " seen" : ""}`, title: data.refs[key].about || boxOf.get(key).title },
+      const button = el("button", { className: `button${seen ? " seen" : ""}`, title: data.refs[key].name || data.refs[key].about || boxOf.get(key).title },
         seen ? `${lines} viewed` : lines);
       button.addEventListener("click", () => showDiff(key));
       return button;
